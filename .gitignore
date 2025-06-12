@@ -1,0 +1,146 @@
+# Unreal Engine 5 generated files
+#
+# http://docs.unrealengine.com/latest/INT/Engine/Basics/SourceControl/Git/index.html
+
+# Generic build products
+[Bb]uild/
+[Bb]inaries/
+[Dd]erived[Dd]ata[Cc]ache/
+[Ii]ntermediate/
+[Ss]aved/
+
+# Specific files
+*.pdb
+*.suo
+*.user
+*.userprefs
+*.DS_Store
+
+# Visual Studio files
+.vs/
+*.VC.db
+*.VC.opendb
+
+# Rider files
+.idea/
+
+# Cursor files
+.cursor/
+
+
+# Xcode files
+*.xcodeproj
+*.xcworkspace
+
+# Log files
+*.log
+Log/
+
+# Other
+.idea/
+.vs/
+/Binaries/
+/Build/
+/DerivedDataCache/
+/Intermediate/
+/Saved/
+Exported/
+*-Shipping.*
+
+# Mac
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Thumbnails
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Visual Studio files
+*.opensdf
+*.sdf
+*.suo
+*.user
+*.vcxproj.filters
+*.vcxproj.user
+.vs/
+
+# Jetbrains Rider
+.idea/
+workspace.xml
+tasks.xml
+project.razor.json
+project.razor.vs.json
+# Rider/R# temporary files
+*.ReSharper
+*_i.c
+*_p.c
+*Test.*.cpp
+.idea/
+
+# VS Code
+.vscode/
+
+# Other
+*.apk
+*.ap_
+*.dex
+*.obj
+*.o
+*.lo
+*.la
+*.lai
+*.so
+*.so.0
+*.so.0.0
+*.a
+*.lib
+*.pyc
+*.pyo
+*.swp
+*~
+*.bak
+*.tmp
+*.err
+/Plugins/Marketplace/
+/Content/Developers/*/
+!/Content/Developers/.keep
+!Content/Developers/*/
+!Content/Developers/*/.keep
+*.exe
+*.dll
+*.app
+*.ipa
+
+# Ignore all intermediate files in any plugin directory
+Plugins/*/Intermediate/
+Plugins/*/*/Intermediate/
+
+# Ignore all binaries files in any plugin directory
+Plugins/*/Binaries/
+Plugins/*/*/Binaries/
+
+# Added by Task Master AI
+# Logs
+logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+dev-debug.log
+# Dependency directories
+node_modules/
+# Environment variables
+.env
+# Editor directories and files
+.idea
+.vscode
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+# OS specific
+# Task files
+tasks.json
+tasks/ 
