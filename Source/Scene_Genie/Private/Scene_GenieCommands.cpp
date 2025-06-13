@@ -6,7 +6,7 @@
 
 void FScene_GenieCommands::RegisterCommands()
 {
-	UI_COMMAND(OpenPluginWindow, "Scene_Genie", "Bring up Scene_Genie window", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(OpenPluginWindow, "Scene Genie", "Bring up Scene Genie window", EUserInterfaceActionType::Button, FInputChord());
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -8,8 +8,9 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Text/STextBlock.h"
 #include "ToolMenus.h"
+#include "SSceneGeniePanel.h"
 
-static const FName Scene_GenieTabName("Scene_Genie");
+static const FName SceneGenieTabName("SceneGenie");
 
 #define LOCTEXT_NAMESPACE "FScene_GenieModule"
 
@@ -31,8 +32,8 @@ void FScene_GenieModule::StartupModule()
 
 	UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FScene_GenieModule::RegisterMenus));
 	
-	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(Scene_GenieTabName, FOnSpawnTab::CreateRaw(this, &FScene_GenieModule::OnSpawnPluginTab))
-		.SetDisplayName(LOCTEXT("FScene_GenieTabTitle", "Scene_Genie"))
+	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(SceneGenieTabName, FOnSpawnTab::CreateRaw(this, &FScene_GenieModule::OnSpawnPluginTab))
+		.SetDisplayName(LOCTEXT("FSceneGenieTabTitle", "Scene Genie"))
 		.SetMenuType(ETabSpawnerMenuType::Hidden);
 }
 
@@ -49,34 +50,21 @@ void FScene_GenieModule::ShutdownModule()
 
 	FScene_GenieCommands::Unregister();
 
-	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(Scene_GenieTabName);
+	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(SceneGenieTabName);
 }
 
 TSharedRef<SDockTab> FScene_GenieModule::OnSpawnPluginTab(const FSpawnTabArgs& SpawnTabArgs)
 {
-	FText WidgetText = FText::Format(
-		LOCTEXT("WindowWidgetText", "Add code to {0} in {1} to override this window's contents"),
-		FText::FromString(TEXT("FScene_GenieModule::OnSpawnPluginTab")),
-		FText::FromString(TEXT("Scene_Genie.cpp"))
-		);
-
 	return SNew(SDockTab)
 		.TabRole(ETabRole::NomadTab)
 		[
-			// Put your tab content here!
-			SNew(SBox)
-			.HAlign(HAlign_Center)
-			.VAlign(VAlign_Center)
-			[
-				SNew(STextBlock)
-				.Text(WidgetText)
-			]
+			SNew(SSceneGeniePanel)
 		];
 }
 
 void FScene_GenieModule::PluginButtonClicked()
 {
-	FGlobalTabmanager::Get()->TryInvokeTab(Scene_GenieTabName);
+	FGlobalTabmanager::Get()->TryInvokeTab(SceneGenieTabName);
 }
 
 void FScene_GenieModule::RegisterMenus()
@@ -89,17 +77,6 @@ void FScene_GenieModule::RegisterMenus()
 		{
 			FToolMenuSection& Section = Menu->FindOrAddSection("WindowLayout");
 			Section.AddMenuEntryWithCommandList(FScene_GenieCommands::Get().OpenPluginWindow, PluginCommands);
-		}
-	}
-
-	{
-		UToolMenu* ToolbarMenu = UToolMenus::Get()->ExtendMenu("LevelEditor.LevelEditorToolBar.PlayToolBar");
-		{
-			FToolMenuSection& Section = ToolbarMenu->FindOrAddSection("PluginTools");
-			{
-				FToolMenuEntry& Entry = Section.AddEntry(FToolMenuEntry::InitToolBarButton(FScene_GenieCommands::Get().OpenPluginWindow));
-				Entry.SetCommandList(PluginCommands);
-			}
 		}
 	}
 }

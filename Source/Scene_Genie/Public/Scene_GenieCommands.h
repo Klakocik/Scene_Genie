@@ -10,7 +10,7 @@ class FScene_GenieCommands : public TCommands<FScene_GenieCommands>
 public:
 
 	FScene_GenieCommands()
-		: TCommands<FScene_GenieCommands>(TEXT("Scene_Genie"), NSLOCTEXT("Contexts", "Scene_Genie", "Scene_Genie Plugin"), NAME_None, FScene_GenieStyle::GetStyleSetName())
+		: TCommands<FScene_GenieCommands>(TEXT("SceneGenie"), NSLOCTEXT("Contexts", "SceneGenie", "Scene Genie Plugin"), NAME_None, FScene_GenieStyle::GetStyleSetName())
 	{
 	}
 

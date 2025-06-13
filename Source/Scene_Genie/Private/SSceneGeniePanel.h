@@ -1,0 +1,82 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Widgets/SCompoundWidget.h"
+#include "Input/Reply.h"
+#include "Widgets/Views/SListView.h"
+#include "SceneGenieData.h"
+#include "Widgets/Input/SMultiLineEditableTextBox.h"
+#include "Widgets/Input/SComboBox.h"
+
+class SSceneGeniePanel : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SSceneGeniePanel) {}
+	SLATE_END_ARGS()
+
+	/** Constructs this widget with InArgs */
+	void Construct(const FArguments& InArgs);
+
+private:
+	/** Handler for when a drag operation enters the drop zone */
+	virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+
+	/** Handler for when a drag operation leaves the drop zone */
+	virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
+
+	/** Handler for when a drag operation is dropped on the drop zone */
+	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+
+	/** Gets the brush for the drop zone border, changes when dragging over */
+	const FSlateBrush* GetDropZoneBorderBrush() const;
+
+	/** Handler for generating a row in the asset list view */
+	TSharedRef<ITableRow> OnGenerateRowForAssetList(TSharedPtr<FSceneGenieAssetData> InItem, const TSharedRef<STableViewBase>& OwnerTable);
+
+	/** Handler for generating a row in the history list view */
+	TSharedRef<ITableRow> OnGenerateRowForHistoryList(TSharedPtr<FString> InItem, const TSharedRef<STableViewBase>& OwnerTable);
+
+	/** Handler for generating a widget in the LLM selector */
+	TSharedRef<SWidget> OnGenerateWidgetForLLMSelector(TSharedPtr<FString> InItem);
+
+	/** Handler for LLM selection changed */
+	void OnLLMSelectionChanged(TSharedPtr<FString> NewSelection, ESelectInfo::Type SelectInfo);
+
+	/** Handler for send button clicked */
+	FReply OnSendClicked();
+
+	/** Flag to indicate if a drag operation is currently over the drop zone */
+	bool bIsDragOver = false;
+
+	/** The container for the asset data */
+	TArray<TSharedPtr<FSceneGenieAssetData>> DroppedAssets;
+
+	/** The container for LLM options */
+	TArray<TSharedPtr<FString>> LLMOptions;
+
+	/** The container for chat history */
+	TArray<TSharedPtr<FString>> ChatHistory;
+
+	/** The selected LLM */
+	TSharedPtr<FString> SelectedLLM;
+
+	/** The list view widget */
+	TSharedPtr<SListView<TSharedPtr<FSceneGenieAssetData>>> AssetListView;
+
+	/** The history list view widget */
+	TSharedPtr<SListView<TSharedPtr<FString>>> HistoryListView;
+
+	/** The conversation scroll box */
+	TSharedPtr<SScrollBox> ConversationScrollBox;
+
+	/** The prompt input box */
+	TSharedPtr<SMultiLineEditableTextBox> PromptInputBox;
+
+	/** The LLM selector */
+	TSharedPtr<SComboBox<TSharedPtr<FString>>> LLMSelector;
+
+	/** Function to get the text of the selected LLM */
+	FText GetSelectedLLMText() const;
+};
