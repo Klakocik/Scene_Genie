@@ -47,6 +47,12 @@ private:
 	/** Handler for send button clicked */
 	FReply OnSendClicked();
 
+	/** Handler for prompt text changed */
+	void OnPromptTextChanged(const FText& InText);
+
+	/** Function to clear all currently processed assets */
+	void ClearAssets();
+
 	/** Flag to indicate if a drag operation is currently over the drop zone */
 	bool bIsDragOver = false;
 
@@ -58,6 +64,9 @@ private:
 
 	/** The container for chat history */
 	TArray<TSharedPtr<FString>> ChatHistory;
+
+	/** The user prompt text */
+	FString UserPrompt;
 
 	/** The selected LLM */
 	TSharedPtr<FString> SelectedLLM;

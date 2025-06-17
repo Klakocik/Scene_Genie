@@ -1,15 +1,44 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
-
 #pragma once
 
 #include "CoreMinimal.h"
-#include "UObject/NoExportTypes.h"
+#include "UObject/ObjectMacros.h"
+#include "AssetRegistry/AssetData.h"
+#include "JsonObjectConverter.h"
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonWriter.h"
+#include "Serialization/JsonSerializer.h"
 #include "SceneGenieData.generated.h"
 
+/**
+ * Enum defining different asset types for Scene Genie to handle
+ */
+UENUM(BlueprintType)
+enum class ESceneGenieAssetType : uint8
+{
+	StaticMesh      UMETA(DisplayName = "Static Mesh"),
+	SkeletalMesh    UMETA(DisplayName = "Skeletal Mesh"),
+	Animation       UMETA(DisplayName = "Animation"),
+	Texture         UMETA(DisplayName = "Texture"),
+	Material        UMETA(DisplayName = "Material"),
+	ParticleSystem  UMETA(DisplayName = "Particle System"),
+	Blueprint       UMETA(DisplayName = "Blueprint"),
+	SoundCue        UMETA(DisplayName = "Sound Cue"),
+	LevelSequence   UMETA(DisplayName = "Level Sequence"),
+	Niagara         UMETA(DisplayName = "Niagara System"),
+	Landscape       UMETA(DisplayName = "Landscape"),
+	Other           UMETA(DisplayName = "Other")
+};
+
+/**
+ * Base struct for storing common asset properties
+ */
 USTRUCT(BlueprintType)
 struct FSceneGenieAssetData
 {
 	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Asset Data")
+	FAssetData AssetData;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Asset Data")
 	FString AssetName;
@@ -22,4 +51,329 @@ struct FSceneGenieAssetData
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Asset Data")
 	FVector BoxExtent = FVector::ZeroVector;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Asset Data")
+	ESceneGenieAssetType AssetType = ESceneGenieAssetType::Other;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Asset Data")
+	TMap<FString, FString> CustomProperties;
+	
+	/** Generate JSON representation of this asset for LLM prompt */
+	virtual TSharedPtr<FJsonObject> ToJson() const;
 };
+
+/**
+ * Static Mesh specific data structure
+ */
+USTRUCT(BlueprintType)
+struct FSceneGenieStaticMeshData : public FSceneGenieAssetData
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Static Mesh Data")
+	int32 NumTriangles = 0;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Static Mesh Data")
+	int32 NumLODs = 0;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Static Mesh Data")
+	FVector BoundingSphereRadius = FVector::ZeroVector;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Static Mesh Data")
+	TArray<FString> MaterialSlots;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Static Mesh Data")
+	bool bHasCollision = false;
+	
+	/** Generate JSON representation for static mesh */
+	virtual TSharedPtr<FJsonObject> ToJson() const override;
+};
+
+/**
+ * Skeletal Mesh specific data structure
+ */
+USTRUCT(BlueprintType)
+struct FSceneGenieSkeletalMeshData : public FSceneGenieAssetData
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Skeletal Mesh Data")
+	int32 NumBones = 0;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Skeletal Mesh Data")
+	TArray<FString> BoneNames;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Skeletal Mesh Data")
+	TArray<FString> MaterialSlots;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Skeletal Mesh Data")
+	bool bHasRootMotion = false;
+	
+	/** Generate JSON representation for skeletal mesh */
+	virtual TSharedPtr<FJsonObject> ToJson() const override;
+};
+
+/**
+ * Animation specific data structure
+ */
+USTRUCT(BlueprintType)
+struct FSceneGenieAnimationData : public FSceneGenieAssetData
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Animation Data")
+	float Duration = 0.0f;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Animation Data")
+	bool bIsLooping = false;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Animation Data")
+	FString AnimType; // e.g. "Sequence", "Montage", "BlendSpace"
+	
+	/** Generate JSON representation for animation */
+	virtual TSharedPtr<FJsonObject> ToJson() const override;
+};
+
+/**
+ * Texture specific data structure
+ */
+USTRUCT(BlueprintType)
+struct FSceneGenieTextureData : public FSceneGenieAssetData
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Texture Data")
+	int32 SizeX = 0;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Texture Data")
+	int32 SizeY = 0;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Texture Data")
+	FString TextureType; // e.g. "2D", "Cubemap", "Array"
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Texture Data")
+	FString Format; // e.g. "BC1", "BC7", "R8G8B8A8"
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Texture Data")
+	bool bHasAlphaChannel = false;
+	
+	/** Generate JSON representation for texture */
+	virtual TSharedPtr<FJsonObject> ToJson() const override;
+};
+
+/**
+ * Material specific data structure
+ */
+USTRUCT(BlueprintType)
+struct FSceneGenieMaterialData : public FSceneGenieAssetData
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Material Data")
+	bool bIsTwoSided = false;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Material Data")
+	TArray<FString> TextureParameters;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Material Data")
+	TMap<FString, float> ScalarParameters;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Material Data")
+	TMap<FString, FLinearColor> VectorParameters;
+	
+	/** Generate JSON representation for material */
+	virtual TSharedPtr<FJsonObject> ToJson() const override;
+};
+
+/**
+ * Blueprint specific data structure
+ */
+USTRUCT(BlueprintType)
+struct FSceneGenieBlueprintData : public FSceneGenieAssetData
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Blueprint Data")
+	FString ParentClass;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Blueprint Data")
+	TArray<FString> Components;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Blueprint Data")
+	bool bHasConstructionScript = false;
+	
+	/** Generate JSON representation for blueprint */
+	virtual TSharedPtr<FJsonObject> ToJson() const override;
+};
+
+/**
+ * Particle system specific data structure
+ */
+USTRUCT(BlueprintType)
+struct FSceneGenieParticleSystemData : public FSceneGenieAssetData
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Particle System Data")
+	int32 NumEmitters = 0;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Particle System Data")
+	float Duration = 0.0f;
+	
+	/** Generate JSON representation for particle system */
+	virtual TSharedPtr<FJsonObject> ToJson() const override;
+};
+
+/**
+ * Niagara system specific data structure
+ */
+USTRUCT(BlueprintType)
+struct FSceneGenieNiagaraSystemData : public FSceneGenieAssetData
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Niagara System Data")
+	int32 NumEmitters = 0;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Niagara System Data")
+	TArray<FString> EmitterNames;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Niagara System Data")
+	bool bHasGPUComputation = false;
+	
+	/** Generate JSON representation for Niagara system */
+	virtual TSharedPtr<FJsonObject> ToJson() const override;
+};
+
+/**
+ * Level sequence specific data structure
+ */
+USTRUCT(BlueprintType)
+struct FSceneGenieLevelSequenceData : public FSceneGenieAssetData
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Level Sequence Data")
+	float Duration = 0.0f;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Level Sequence Data")
+	int32 NumTracks = 0;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Level Sequence Data")
+	int32 NumBindings = 0;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Level Sequence Data")
+	FString FrameRate;
+	
+	/** Generate JSON representation for level sequence */
+	virtual TSharedPtr<FJsonObject> ToJson() const override;
+};
+
+/**
+ * Sound cue specific data structure
+ */
+USTRUCT(BlueprintType)
+struct FSceneGenieSoundCueData : public FSceneGenieAssetData
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sound Cue Data")
+	float Duration = 0.0f;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sound Cue Data")
+	float VolumeMultiplier = 1.0f;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sound Cue Data")
+	float PitchMultiplier = 1.0f;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sound Cue Data")
+	bool bIsLooping = false;
+	
+	/** Generate JSON representation for sound cue */
+	virtual TSharedPtr<FJsonObject> ToJson() const override;
+};
+
+/**
+ * Landscape specific data structure
+ */
+USTRUCT(BlueprintType)
+struct FSceneGenieLandscapeData : public FSceneGenieAssetData
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Landscape Data")
+	int32 SizeX = 0;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Landscape Data")
+	int32 SizeY = 0;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Landscape Data")
+	int32 ComponentSizeQuads = 0;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Landscape Data")
+	int32 NumComponents = 0;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Landscape Data")
+	TArray<FString> MaterialLayers;
+	
+	/** Generate JSON representation for landscape */
+	virtual TSharedPtr<FJsonObject> ToJson() const override;
+};
+
+/**
+ * Helper class for asset processing operations
+ */
+UCLASS()
+class SCENE_GENIE_API USceneGenieAssetProcessor : public UObject
+{
+	GENERATED_BODY()
+	
+public:
+	/** Process asset by type and extract all relevant properties */
+	static TSharedPtr<FSceneGenieAssetData> ProcessAsset(const FAssetData& AssetData);
+	
+	/** Convert all assets to JSON format for LLM prompt */
+	static FString ConvertAssetsToJson(const TArray<TSharedPtr<FSceneGenieAssetData>>& Assets);
+};
+
+USTRUCT(BlueprintType)
+struct FSceneGenieRequestPayload
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadWrite, Category = "Scene Genie")
+	FString UserPrompt;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Scene Genie")
+	TArray<FString> AvailableActions;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Scene Genie")
+	TArray<TSharedPtr<FSceneGenieAssetData>> ProcessedAssets;
+	
+	/** Convert payload to JSON for LLM API request */
+	FString ToJson() const;
+}; 
+
+/**
+ * Action received from the Scene Genie server
+ */
+USTRUCT(BlueprintType)
+struct FSceneGenieAction
+{
+    GENERATED_BODY()
+
+    UPROPERTY(BlueprintReadWrite, Category = "Scene Genie")
+    FString ActionName;
+
+    UPROPERTY(BlueprintReadWrite, Category = "Scene Genie")
+    TMap<FString, FString> Parameters;
+
+    /** Default constructor */
+    FSceneGenieAction() {}
+
+    /** Constructor with action name */
+    FSceneGenieAction(const FString& InActionName)
+        : ActionName(InActionName)
+    {
+    }
+}; 

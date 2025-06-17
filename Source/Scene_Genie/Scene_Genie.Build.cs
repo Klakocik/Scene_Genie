@@ -35,7 +35,13 @@ public class Scene_Genie : ModuleRules
 				"Projects",
 				"HTTP",
 				"Json",
-				"JsonUtilities"
+				"JsonUtilities",
+				"AssetRegistry",
+				"LevelSequence",
+				"Niagara",
+				"Landscape",
+				"MovieScene",
+				"AudioEditor"
 				// ... add other public dependencies that you statically link with here ...
 			}
 			);
