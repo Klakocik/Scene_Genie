@@ -47,6 +47,12 @@ private:
 	/** Handler for send button clicked */
 	FReply OnSendClicked();
 
+	/** Handler for settings button clicked */
+	FReply OnSettingsClicked();
+
+	/** Helper method for using local API as fallback */
+	FReply UseLocalApi();
+
 	/** Handler for prompt text changed */
 	void OnPromptTextChanged(const FText& InText);
 
@@ -88,4 +94,7 @@ private:
 
 	/** Function to get the text of the selected LLM */
 	FText GetSelectedLLMText() const;
+
+	/** Function to get provider name from enum */
+	FString GetProviderName(ELLMProvider Provider) const;
 };

@@ -2,7 +2,9 @@
 
 #pragma once
 
+#include "CoreMinimal.h"
 #include "Modules/ModuleManager.h"
+#include "SceneGenieData.h"
 
 class FToolBarBuilder;
 class FMenuBuilder;
@@ -17,6 +19,18 @@ public:
 	
 	/** This function will be bound to Command (by default it will bring up plugin window) */
 	void PluginButtonClicked();
+	
+	/** Set API key for a specific LLM provider */
+	void SetProviderApiKey(ELLMProvider Provider, const FString& ApiKey);
+	
+	/** Get API key for a specific LLM provider */
+	FString GetProviderApiKey(ELLMProvider Provider) const;
+	
+	/** Load API keys from settings */
+	void LoadApiKeys();
+	
+	/** Save API keys to settings */
+	void SaveApiKeys();
 	
 private:
 

@@ -377,3 +377,157 @@ struct FSceneGenieAction
     {
     }
 }; 
+
+/**
+ * Enum defining different LLM providers
+ */
+UENUM(BlueprintType)
+enum class ELLMProvider : uint8
+{
+    Anthropic    UMETA(DisplayName = "Anthropic (Claude)"),
+    OpenAI       UMETA(DisplayName = "OpenAI"),
+    Google       UMETA(DisplayName = "Google (Gemini)"),
+    Unknown      UMETA(DisplayName = "Unknown")
+};
+
+/**
+ * Enum defining different LLM models
+ */
+UENUM(BlueprintType)
+enum class ELLMModel : uint8
+{
+    Claude37SonnetThinking  UMETA(DisplayName = "Claude 3.7 Sonnet Thinking"),
+    Claude37Sonnet         UMETA(DisplayName = "Claude 3.7 Sonnet"),
+    Gemini25Pro            UMETA(DisplayName = "Gemini 2.5 Pro"),
+    GPT41                  UMETA(DisplayName = "GPT 4.1"),
+    OpenAIO3High           UMETA(DisplayName = "Open AI O3 High"),
+    Unknown                UMETA(DisplayName = "Unknown")
+};
+
+/**
+ * Structure for LLM model configuration
+ */
+USTRUCT(BlueprintType)
+struct FLLMModelConfig
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LLM")
+    ELLMModel Model = ELLMModel::Unknown;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LLM")
+    ELLMProvider Provider = ELLMProvider::Unknown;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LLM")
+    FString ModelId;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LLM")
+    FString DisplayName;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LLM")
+    FString ApiEndpoint;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LLM")
+    float Temperature = 0.7f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LLM")
+    float TopP = 0.95f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LLM")
+    int32 MaxTokens = 4096;
+
+    FLLMModelConfig() {}
+
+    FLLMModelConfig(
+        ELLMModel InModel,
+        ELLMProvider InProvider,
+        const FString& InModelId,
+        const FString& InDisplayName,
+        const FString& InApiEndpoint,
+        float InTemperature = 0.7f,
+        float InTopP = 0.95f,
+        int32 InMaxTokens = 4096)
+        : Model(InModel)
+        , Provider(InProvider)
+        , ModelId(InModelId)
+        , DisplayName(InDisplayName)
+        , ApiEndpoint(InApiEndpoint)
+        , Temperature(InTemperature)
+        , TopP(InTopP)
+        , MaxTokens(InMaxTokens)
+    {
+    }
+
+    /** Converts model config to JSON for API requests */
+    TSharedPtr<FJsonObject> ToProviderSpecificJson(const FString& Prompt, const TArray<TSharedPtr<FSceneGenieAssetData>>& Assets) const;
+};
+
+/**
+ * Helper class for LLM operations
+ */
+UCLASS()
+class SCENE_GENIE_API ULLMService : public UObject
+{
+    GENERATED_BODY()
+
+public:
+    /** Initialize the service with available models */
+    static void Initialize();
+
+    /** Get all available LLM models */
+    static const TArray<FLLMModelConfig>& GetAvailableModels();
+
+    /** Get model configuration by model type */
+    static const FLLMModelConfig* GetModelConfig(ELLMModel Model);
+
+    /** Create API request based on model and prompt */
+    static TSharedRef<IHttpRequest, ESPMode::ThreadSafe> CreateApiRequest(
+        const FLLMModelConfig& ModelConfig, 
+        const FString& Prompt,
+        const TArray<TSharedPtr<FSceneGenieAssetData>>& Assets);
+
+    /** Parse API response based on provider */
+    static TArray<FSceneGenieAction> ParseApiResponse(
+        const FLLMModelConfig& ModelConfig,
+        const FString& Response);
+
+    /** Get API key for a specific provider */
+    static FString GetApiKey(ELLMProvider Provider);
+    
+    /** Set API key for a specific provider */
+    static void SetApiKey(ELLMProvider Provider, const FString& ApiKey);
+
+private:
+    /** Available LLM models */
+    static TArray<FLLMModelConfig> AvailableModels;
+
+    /** API keys for different providers */
+    static TMap<ELLMProvider, FString> ApiKeys;
+
+    /** Create Anthropic API request */
+    static TSharedRef<IHttpRequest, ESPMode::ThreadSafe> CreateAnthropicApiRequest(
+        const FLLMModelConfig& ModelConfig,
+        const FString& Prompt,
+        const TArray<TSharedPtr<FSceneGenieAssetData>>& Assets);
+
+    /** Create OpenAI API request */
+    static TSharedRef<IHttpRequest, ESPMode::ThreadSafe> CreateOpenAIApiRequest(
+        const FLLMModelConfig& ModelConfig,
+        const FString& Prompt,
+        const TArray<TSharedPtr<FSceneGenieAssetData>>& Assets);
+
+    /** Create Google API request */
+    static TSharedRef<IHttpRequest, ESPMode::ThreadSafe> CreateGoogleApiRequest(
+        const FLLMModelConfig& ModelConfig,
+        const FString& Prompt,
+        const TArray<TSharedPtr<FSceneGenieAssetData>>& Assets);
+
+    /** Parse Anthropic API response */
+    static TArray<FSceneGenieAction> ParseAnthropicApiResponse(const FString& Response);
+
+    /** Parse OpenAI API response */
+    static TArray<FSceneGenieAction> ParseOpenAIApiResponse(const FString& Response);
+
+    /** Parse Google API response */
+    static TArray<FSceneGenieAction> ParseGoogleApiResponse(const FString& Response);
+}; 

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SSceneGeniePanel.h"
+#include "SceneGenieData.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Layout/SBorder.h"
@@ -26,10 +27,16 @@
 
 void SSceneGeniePanel::Construct(const FArguments& InArgs)
 {
-	// Populate data models
-	LLMOptions.Add(MakeShareable(new FString(TEXT("GPT-4 Turbo"))));
-	LLMOptions.Add(MakeShareable(new FString(TEXT("Claude 3 Opus"))));
-	LLMOptions.Add(MakeShareable(new FString(TEXT("Gemini 1.5 Pro"))));
+	// Initialize LLM Service
+	ULLMService::Initialize();
+	
+	// Populate data models with LLM options from service
+	const TArray<FLLMModelConfig>& AvailableModels = ULLMService::GetAvailableModels();
+	for (const FLLMModelConfig& Model : AvailableModels)
+	{
+		LLMOptions.Add(MakeShareable(new FString(Model.DisplayName)));
+	}
+	
 	if (LLMOptions.Num() > 0)
 	{
 		SelectedLLM = LLMOptions[0];
@@ -131,6 +138,14 @@ void SSceneGeniePanel::Construct(const FArguments& InArgs)
 						SNew(SButton)
 						.OnClicked(this, &SSceneGeniePanel::ClearAssets)
 						.Text(LOCTEXT("ClearAssetsButton", "Clear Assets"))
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(5, 0, 5, 0)
+					[
+						SNew(SButton)
+						.OnClicked(this, &SSceneGeniePanel::OnSettingsClicked)
+						.Text(LOCTEXT("SettingsButton", "Settings"))
 					]
 					+ SHorizontalBox::Slot()
 					.AutoWidth()
@@ -284,6 +299,12 @@ TSharedRef<SWidget> SSceneGeniePanel::OnGenerateWidgetForLLMSelector(TSharedPtr<
 void SSceneGeniePanel::OnLLMSelectionChanged(TSharedPtr<FString> NewSelection, ESelectInfo::Type SelectInfo)
 {
 	SelectedLLM = NewSelection;
+	
+	// Log selection
+	if (SelectedLLM.IsValid())
+	{
+		UE_LOG(LogTemp, Log, TEXT("Selected LLM: %s"), **SelectedLLM);
+	}
 }
 
 FReply SSceneGeniePanel::OnSendClicked()
@@ -293,6 +314,241 @@ FReply SSceneGeniePanel::OnSendClicked()
 	{
 		// Add a notification or message that a prompt is required
 		UE_LOG(LogTemp, Warning, TEXT("No prompt provided for Scene Genie"));
+		return FReply::Handled();
+	}
+
+	// Find the selected model config
+	const TArray<FLLMModelConfig>& AvailableModels = ULLMService::GetAvailableModels();
+	FLLMModelConfig ModelConfig;
+	bool bFoundModel = false;
+	
+	if (SelectedLLM.IsValid())
+	{
+		FString SelectedModelName = *SelectedLLM;
+		for (const FLLMModelConfig& Config : AvailableModels)
+		{
+			if (Config.DisplayName == SelectedModelName)
+			{
+				ModelConfig = Config;
+				bFoundModel = true;
+				break;
+			}
+		}
+	}
+	
+	if (!bFoundModel)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Selected LLM model not found, using default"));
+		if (AvailableModels.Num() > 0)
+		{
+			ModelConfig = AvailableModels[0];
+		}
+		else
+		{
+			// Fallback to local API if no models available
+			UE_LOG(LogTemp, Error, TEXT("No LLM models available, falling back to local API"));
+			return UseLocalApi();
+		}
+	}
+	
+	// Check if API key is available
+	FString ApiKey = ULLMService::GetApiKey(ModelConfig.Provider);
+	if (ApiKey.IsEmpty())
+	{
+		// Show error message about missing API key
+		TSharedPtr<SVerticalBox> ErrorWidget = SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(5)
+			[
+				SNew(SBorder)
+				.Padding(10)
+				.BorderImage(FAppStyle::GetBrush("Notification.Background"))
+				.BorderBackgroundColor(FLinearColor(0.5f, 0.0f, 0.0f, 0.7f))
+				[
+					SNew(STextBlock)
+					.Text(FText::Format(LOCTEXT("MissingApiKey", "Missing API key for {0}. Please set the environment variable."), 
+						FText::FromString(GetProviderName(ModelConfig.Provider))))
+					.ColorAndOpacity(FLinearColor::White)
+				]
+			];
+		
+		ConversationScrollBox->AddSlot()
+		[
+			ErrorWidget.ToSharedRef()
+		];
+		
+		// Auto scroll
+		ConversationScrollBox->ScrollToEnd();
+		
+		UE_LOG(LogTemp, Error, TEXT("Missing API key for %s provider"), *GetProviderName(ModelConfig.Provider));
+		return FReply::Handled();
+	}
+
+	// Update the conversation to show what is being sent
+	TSharedPtr<SVerticalBox> MessageWidget = SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(5)
+		[
+			SNew(SBorder)
+			.Padding(10)
+			.BorderImage(FAppStyle::GetBrush("ChatMessage.Self"))
+			.BorderBackgroundColor(FLinearColor(0.1f, 0.1f, 0.1f, 0.7f))
+			[
+				SNew(STextBlock)
+				.Text(FText::FromString(UserPrompt))
+				.ColorAndOpacity(FLinearColor::White)
+			]
+		];
+	
+	ConversationScrollBox->AddSlot()
+	[
+		MessageWidget.ToSharedRef()
+	];
+	
+	// Create system indicator that shows which LLM is being used
+	TSharedPtr<SVerticalBox> SystemWidget = SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(5)
+		[
+			SNew(SBorder)
+			.Padding(5)
+			.BorderImage(FAppStyle::GetBrush("Notification.Border"))
+			.BorderBackgroundColor(FLinearColor(0.1f, 0.1f, 0.2f, 0.7f))
+			[
+				SNew(STextBlock)
+				.Text(FText::Format(LOCTEXT("ProcessingWith", "Processing with {0}..."), FText::FromString(ModelConfig.DisplayName)))
+				.ColorAndOpacity(FLinearColor(0.7f, 0.7f, 1.0f))
+				.Font(FAppStyle::GetFontStyle("SmallFont"))
+			]
+		];
+	
+	ConversationScrollBox->AddSlot()
+	[
+		SystemWidget.ToSharedRef()
+	];
+	
+	// Auto scroll
+	ConversationScrollBox->ScrollToEnd();
+	
+	// Create HTTP request using the LLMService
+	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> HttpRequest = ULLMService::CreateApiRequest(
+		ModelConfig,
+		UserPrompt,
+		DroppedAssets
+	);
+
+	// Set up response handlers
+	HttpRequest->OnProcessRequestComplete().BindLambda([this, ModelConfig](FHttpRequestPtr Request, FHttpResponsePtr Response, bool bSuccess)
+	{
+		if (bSuccess && Response.IsValid())
+		{
+			// Get the response body
+			const FString ResponseBody = Response->GetContentAsString();
+			
+			// Log the response
+			UE_LOG(LogTemp, Log, TEXT("LLM API response: %s"), *ResponseBody);
+			
+			// Parse the response using the LLMService
+			TArray<FSceneGenieAction> Actions = ULLMService::ParseApiResponse(ModelConfig, ResponseBody);
+			
+			// Log the actions
+			UE_LOG(LogTemp, Log, TEXT("Parsed %d actions from LLM response"), Actions.Num());
+			for (const FSceneGenieAction& Action : Actions)
+			{
+				UE_LOG(LogTemp, Log, TEXT("Action: %s"), *Action.ActionName);
+				for (const auto& Param : Action.Parameters)
+				{
+					UE_LOG(LogTemp, Log, TEXT("  - %s: %s"), *Param.Key, *Param.Value);
+				}
+			}
+			
+			// Show the response in the conversation
+			TSharedPtr<SVerticalBox> ResponseWidget = SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(5)
+				[
+					SNew(SBorder)
+					.Padding(10)
+					.BorderImage(FAppStyle::GetBrush("ChatMessage.Other"))
+					.BorderBackgroundColor(FLinearColor(0.0f, 0.12f, 0.2f, 0.7f))
+					[
+						SNew(STextBlock)
+						.Text(FText::Format(LOCTEXT("SceneGenieResponse", "Received {0} actions from {1}"), 
+							FText::AsNumber(Actions.Num()),
+							FText::FromString(ModelConfig.DisplayName)))
+						.ColorAndOpacity(FLinearColor::White)
+					]
+				];
+			
+			ConversationScrollBox->AddSlot()
+			[
+				ResponseWidget.ToSharedRef()
+			];
+			
+			// Auto scroll to bottom
+			ConversationScrollBox->ScrollToEnd();
+		}
+		else
+		{
+			// Log error
+			UE_LOG(LogTemp, Error, TEXT("LLM HTTP request failed"));
+			if (Response.IsValid())
+			{
+				UE_LOG(LogTemp, Error, TEXT("HTTP Response code: %d, Error: %s"), 
+					Response->GetResponseCode(), 
+					*Response->GetContentAsString());
+			}
+			
+			// Show error in conversation
+			TSharedPtr<SVerticalBox> ErrorWidget = SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(5)
+				[
+					SNew(SBorder)
+					.Padding(10)
+					.BorderImage(FAppStyle::GetBrush("Notification.Background"))
+					.BorderBackgroundColor(FLinearColor(0.5f, 0.0f, 0.0f, 0.7f))
+					[
+						SNew(STextBlock)
+						.Text(FText::FromString(TEXT("Failed to connect to API. Using local server as fallback.")))
+						.ColorAndOpacity(FLinearColor::White)
+					]
+				];
+			
+			ConversationScrollBox->AddSlot()
+			[
+				ErrorWidget.ToSharedRef()
+			];
+			
+			// Auto scroll to bottom
+			ConversationScrollBox->ScrollToEnd();
+			
+			// Try local API as fallback
+			UseLocalApi();
+		}
+	});
+
+	// Send the request
+	HttpRequest->ProcessRequest();
+	
+	// Reset the input field
+	PromptInputBox->SetText(FText::GetEmpty());
+	UserPrompt.Empty();
+	
+	return FReply::Handled();
+}
+
+FReply SSceneGeniePanel::UseLocalApi()
+{
+	// Check if we have a prompt - guard against empty prompt when called from a failed API request
+	if (UserPrompt.IsEmpty())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("No prompt provided for Scene Genie local API"));
 		return FReply::Handled();
 	}
 
@@ -316,30 +572,8 @@ FReply SSceneGeniePanel::OnSendClicked()
 	// Convert to JSON
 	FString JsonPayload = RequestPayload.ToJson();
 	
-	// Update the conversation to show what is being sent
-	TSharedPtr<SVerticalBox> MessageWidget = SNew(SVerticalBox)
-		+ SVerticalBox::Slot()
-		.AutoHeight()
-		.Padding(5)
-		[
-			SNew(SBorder)
-			.Padding(10)
-			.BorderImage(FAppStyle::GetBrush("ChatMessage.Self"))
-			.BorderBackgroundColor(FLinearColor(0.1f, 0.1f, 0.1f, 0.7f))
-			[
-				SNew(STextBlock)
-				.Text(FText::FromString(UserPrompt))
-				.ColorAndOpacity(FLinearColor::White)
-			]
-		];
-	
-	ConversationScrollBox->AddSlot()
-	[
-		MessageWidget.ToSharedRef()
-	];
-	
 	// Log the full JSON payload
-	UE_LOG(LogTemp, Log, TEXT("Scene Genie outgoing JSON payload: %s"), *JsonPayload);
+	UE_LOG(LogTemp, Log, TEXT("Scene Genie local API payload: %s"), *JsonPayload);
 	
 	// Create an HTTP request
 	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> HttpRequest = FHttpModule::Get().CreateRequest();
@@ -415,7 +649,7 @@ FReply SSceneGeniePanel::OnSendClicked()
 					.BorderBackgroundColor(FLinearColor(0.0f, 0.12f, 0.2f, 0.7f))
 					[
 						SNew(STextBlock)
-						.Text(FText::Format(LOCTEXT("SceneGenieResponse", "Received {0} actions from server"), FText::AsNumber(Actions.Num())))
+						.Text(FText::Format(LOCTEXT("SceneGenieLocalResponse", "Received {0} actions from local server"), FText::AsNumber(Actions.Num())))
 						.ColorAndOpacity(FLinearColor::White)
 					]
 				];
@@ -469,10 +703,6 @@ FReply SSceneGeniePanel::OnSendClicked()
 	// Send the request
 	HttpRequest->ProcessRequest();
 	
-	// Reset the input field
-	PromptInputBox->SetText(FText::GetEmpty());
-	UserPrompt.Empty();
-	
 	return FReply::Handled();
 }
 
@@ -488,6 +718,80 @@ FReply SSceneGeniePanel::ClearAssets()
 	return FReply::Handled();
 }
 
+FReply SSceneGeniePanel::OnSettingsClicked()
+{
+	// Create a message showing current API key status
+	TSharedPtr<SVerticalBox> SettingsWidget = SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(5)
+		[
+			SNew(SBorder)
+			.Padding(10)
+			.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+			.BorderBackgroundColor(FLinearColor(0.1f, 0.1f, 0.2f, 0.7f))
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(0, 0, 0, 10)
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("ApiKeysHeader", "API Key Status"))
+					.Font(FAppStyle::GetFontStyle("BoldFont"))
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(0, 0, 0, 5)
+				[
+					SNew(STextBlock)
+					.Text(FText::Format(LOCTEXT("AnthropicApiKeyStatus", "Anthropic API Key: {0}"),
+						FText::FromString(ULLMService::GetApiKey(ELLMProvider::Anthropic).IsEmpty() ? 
+							TEXT("Not set - Set ANTHROPIC_API_KEY environment variable") : 
+							TEXT("Set ✓"))))
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(0, 0, 0, 5)
+				[
+					SNew(STextBlock)
+					.Text(FText::Format(LOCTEXT("OpenAIApiKeyStatus", "OpenAI API Key: {0}"),
+						FText::FromString(ULLMService::GetApiKey(ELLMProvider::OpenAI).IsEmpty() ? 
+							TEXT("Not set - Set OPENAI_API_KEY environment variable") : 
+							TEXT("Set ✓"))))
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(0, 0, 0, 5)
+				[
+					SNew(STextBlock)
+					.Text(FText::Format(LOCTEXT("GoogleApiKeyStatus", "Google API Key: {0}"),
+						FText::FromString(ULLMService::GetApiKey(ELLMProvider::Google).IsEmpty() ? 
+							TEXT("Not set - Set GOOGLE_API_KEY environment variable") : 
+							TEXT("Set ✓"))))
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(0, 10, 0, 0)
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("ApiKeysInstructions", "To set API keys, restart Unreal Editor with the environment variables set."))
+					.Font(FAppStyle::GetFontStyle("ItalicFont"))
+				]
+			]
+		];
+	
+	ConversationScrollBox->AddSlot()
+	[
+		SettingsWidget.ToSharedRef()
+	];
+	
+	// Auto scroll
+	ConversationScrollBox->ScrollToEnd();
+	
+	return FReply::Handled();
+}
+
 FText SSceneGeniePanel::GetSelectedLLMText() const
 {
 	if (SelectedLLM.IsValid())
@@ -495,6 +799,21 @@ FText SSceneGeniePanel::GetSelectedLLMText() const
 		return FText::FromString(*SelectedLLM);
 	}
 	return LOCTEXT("NoLLMSelected", "Select LLM");
+}
+
+FString SSceneGeniePanel::GetProviderName(ELLMProvider Provider) const
+{
+	switch (Provider)
+	{
+		case ELLMProvider::Anthropic:
+			return TEXT("Anthropic Claude");
+		case ELLMProvider::OpenAI:
+			return TEXT("OpenAI");
+		case ELLMProvider::Google:
+			return TEXT("Google Gemini");
+		default:
+			return TEXT("Unknown Provider");
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

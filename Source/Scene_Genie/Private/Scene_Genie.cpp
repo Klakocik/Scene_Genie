@@ -9,6 +9,7 @@
 #include "Widgets/Text/STextBlock.h"
 #include "ToolMenus.h"
 #include "SSceneGeniePanel.h"
+#include "SceneGenieData.h"
 
 static const FName SceneGenieTabName("SceneGenie");
 
@@ -22,6 +23,12 @@ void FScene_GenieModule::StartupModule()
 	FScene_GenieStyle::ReloadTextures();
 
 	FScene_GenieCommands::Register();
+	
+	// Initialize LLM Service
+	ULLMService::Initialize();
+	
+	// Load API keys from settings
+	LoadApiKeys();
 	
 	PluginCommands = MakeShareable(new FUICommandList);
 
@@ -79,6 +86,47 @@ void FScene_GenieModule::RegisterMenus()
 			Section.AddMenuEntryWithCommandList(FScene_GenieCommands::Get().OpenPluginWindow, PluginCommands);
 		}
 	}
+}
+
+void FScene_GenieModule::SetProviderApiKey(ELLMProvider Provider, const FString& ApiKey)
+{
+	// Set the API key in the LLM service
+	ULLMService::SetApiKey(Provider, ApiKey);
+	
+	// Save to settings
+	SaveApiKeys();
+}
+
+FString FScene_GenieModule::GetProviderApiKey(ELLMProvider Provider) const
+{
+	return ULLMService::GetApiKey(Provider);
+}
+
+void FScene_GenieModule::LoadApiKeys()
+{
+	// Load API keys from environment variables
+	FString AnthropicApiKey = FPlatformMisc::GetEnvironmentVariable(TEXT("ANTHROPIC_API_KEY"));
+	FString OpenAIApiKey = FPlatformMisc::GetEnvironmentVariable(TEXT("OPENAI_API_KEY"));
+	FString GoogleApiKey = FPlatformMisc::GetEnvironmentVariable(TEXT("GOOGLE_API_KEY"));
+	
+	// Set API keys, with fallback to empty string if env var not found
+	ULLMService::SetApiKey(ELLMProvider::Anthropic, AnthropicApiKey);
+	ULLMService::SetApiKey(ELLMProvider::OpenAI, OpenAIApiKey);
+	ULLMService::SetApiKey(ELLMProvider::Google, GoogleApiKey);
+	
+	// Log status of API keys (in development only, remove in production)
+	UE_LOG(LogTemp, Display, TEXT("Loaded API keys from environment variables:"));
+	UE_LOG(LogTemp, Display, TEXT("  Anthropic: %s"), AnthropicApiKey.IsEmpty() ? TEXT("Not found") : TEXT("Found"));
+	UE_LOG(LogTemp, Display, TEXT("  OpenAI: %s"), OpenAIApiKey.IsEmpty() ? TEXT("Not found") : TEXT("Found"));
+	UE_LOG(LogTemp, Display, TEXT("  Google: %s"), GoogleApiKey.IsEmpty() ? TEXT("Not found") : TEXT("Found"));
+}
+
+void FScene_GenieModule::SaveApiKeys()
+{
+	// In production, save keys to secure storage or plugin settings
+	// Example:
+	// GConfig->SetString(TEXT("SceneGenie"), TEXT("AnthropicApiKey"), *ULLMService::GetApiKey(ELLMProvider::Anthropic), GEngineIni);
+	// GConfig->Flush(false, GEngineIni);
 }
 
 #undef LOCTEXT_NAMESPACE
