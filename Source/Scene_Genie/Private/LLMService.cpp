@@ -366,8 +366,28 @@ TArray<FSceneGenieAction> ULLMService::ParseAnthropicApiResponse(const FString& 
                                             {
                                                 // Convert non-string values to string
                                                 FString ParamValueStr;
-                                                TSharedRef<TJsonWriter<>> ParamWriter = TJsonWriterFactory<>::Create(&ParamValueStr);
-                                                FJsonSerializer::Serialize(Pair.Value, ParamWriter);
+                                                if (Pair.Value->Type == EJson::Number)
+                                                {
+                                                    ParamValueStr = FString::SanitizeFloat(Pair.Value->AsNumber());
+                                                }
+                                                else if (Pair.Value->Type == EJson::Boolean)
+                                                {
+                                                    ParamValueStr = Pair.Value->AsBool() ? TEXT("true") : TEXT("false");
+                                                }
+                                                else if (Pair.Value->Type == EJson::Array)
+                                                {
+                                                    TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&ParamValueStr);
+                                                    FJsonSerializer::Serialize(Pair.Value->AsArray(), Writer);
+                                                }
+                                                else if (Pair.Value->Type == EJson::Object)
+                                                {
+                                                    TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&ParamValueStr);
+                                                    FJsonSerializer::Serialize(Pair.Value->AsObject().ToSharedRef(), Writer);
+                                                }
+                                                else
+                                                {
+                                                    ParamValueStr = TEXT("null");
+                                                }
                                                 Action.Parameters.Add(Pair.Key, ParamValueStr);
                                             }
                                         }
@@ -445,8 +465,28 @@ TArray<FSceneGenieAction> ULLMService::ParseOpenAIApiResponse(const FString& Res
                                                 {
                                                     // Convert non-string values to string
                                                     FString ParamValueStr;
-                                                    TSharedRef<TJsonWriter<>> ParamWriter = TJsonWriterFactory<>::Create(&ParamValueStr);
-                                                    FJsonSerializer::Serialize(Pair.Value, ParamWriter);
+                                                    if (Pair.Value->Type == EJson::Number)
+                                                    {
+                                                        ParamValueStr = FString::SanitizeFloat(Pair.Value->AsNumber());
+                                                    }
+                                                    else if (Pair.Value->Type == EJson::Boolean)
+                                                    {
+                                                        ParamValueStr = Pair.Value->AsBool() ? TEXT("true") : TEXT("false");
+                                                    }
+                                                    else if (Pair.Value->Type == EJson::Array)
+                                                    {
+                                                        TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&ParamValueStr);
+                                                        FJsonSerializer::Serialize(Pair.Value->AsArray(), Writer);
+                                                    }
+                                                    else if (Pair.Value->Type == EJson::Object)
+                                                    {
+                                                        TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&ParamValueStr);
+                                                        FJsonSerializer::Serialize(Pair.Value->AsObject().ToSharedRef(), Writer);
+                                                    }
+                                                    else
+                                                    {
+                                                        ParamValueStr = TEXT("null");
+                                                    }
                                                     Action.Parameters.Add(Pair.Key, ParamValueStr);
                                                 }
                                             }
@@ -525,8 +565,28 @@ TArray<FSceneGenieAction> ULLMService::ParseGoogleApiResponse(const FString& Res
                                                 {
                                                     // Convert non-string values to string
                                                     FString ParamValueStr;
-                                                    TSharedRef<TJsonWriter<>> ParamWriter = TJsonWriterFactory<>::Create(&ParamValueStr);
-                                                    FJsonSerializer::Serialize(Pair.Value, ParamWriter);
+                                                    if (Pair.Value->Type == EJson::Number)
+                                                    {
+                                                        ParamValueStr = FString::SanitizeFloat(Pair.Value->AsNumber());
+                                                    }
+                                                    else if (Pair.Value->Type == EJson::Boolean)
+                                                    {
+                                                        ParamValueStr = Pair.Value->AsBool() ? TEXT("true") : TEXT("false");
+                                                    }
+                                                    else if (Pair.Value->Type == EJson::Array)
+                                                    {
+                                                        TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&ParamValueStr);
+                                                        FJsonSerializer::Serialize(Pair.Value->AsArray(), Writer);
+                                                    }
+                                                    else if (Pair.Value->Type == EJson::Object)
+                                                    {
+                                                        TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&ParamValueStr);
+                                                        FJsonSerializer::Serialize(Pair.Value->AsObject().ToSharedRef(), Writer);
+                                                    }
+                                                    else
+                                                    {
+                                                        ParamValueStr = TEXT("null");
+                                                    }
                                                     Action.Parameters.Add(Pair.Key, ParamValueStr);
                                                 }
                                             }

@@ -19,9 +19,9 @@
 #include "Interfaces/IHttpRequest.h"
 #include "Interfaces/IHttpResponse.h"
 #include "JsonObjectConverter.h"
-#include "Json/Public/Dom/JsonObject.h"
-#include "Json/Public/Serialization/JsonReader.h"
-#include "Json/Public/Serialization/JsonSerializer.h"
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 
 #define LOCTEXT_NAMESPACE "FScene_GenieModule"
 
@@ -216,9 +216,10 @@ FReply SSceneGeniePanel::OnDrop(const FGeometry& MyGeometry, const FDragDropEven
 			if (ProcessedAssetData.IsValid())
 			{
 				DroppedAssets.Add(ProcessedAssetData);
+				FString AssetTypeString = UEnum::GetValueAsString(ProcessedAssetData->AssetType);
 				UE_LOG(LogTemp, Log, TEXT("Processed asset: %s, Type: %s"), 
 					*ProcessedAssetData->AssetName, 
-					*UEnum::GetValueAsString(ProcessedAssetData->AssetType));
+					*AssetTypeString);
 			}
 			else
 			{

@@ -57,7 +57,7 @@ private:
 	void OnPromptTextChanged(const FText& InText);
 
 	/** Function to clear all currently processed assets */
-	void ClearAssets();
+	FReply ClearAssets();
 
 	/** Flag to indicate if a drag operation is currently over the drop zone */
 	bool bIsDragOver = false;

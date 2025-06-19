@@ -39,7 +39,6 @@ public class Scene_Genie : ModuleRules
 				"AssetRegistry",
 				"LevelSequence",
 				"Niagara",
-				"Landscape",
 				"MovieScene",
 				"AudioEditor"
 				// ... add other public dependencies that you statically link with here ...

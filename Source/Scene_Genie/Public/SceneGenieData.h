@@ -352,7 +352,7 @@ struct SCENE_GENIE_API FSceneGenieRequestPayload
 	UPROPERTY(BlueprintReadWrite, Category = "Scene Genie")
 	TArray<FString> AvailableActions;
 
-	UPROPERTY(BlueprintReadWrite, Category = "Scene Genie")
+	// Cannot use UPROPERTY with TSharedPtr - not supported by reflection system
 	TArray<TSharedPtr<FSceneGenieAssetData>> ProcessedAssets;
 	
 	/** Convert payload to JSON for LLM API request */
