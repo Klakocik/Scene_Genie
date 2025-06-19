@@ -1,6 +1,11 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Templates/SharedPointer.h"
+#include "Interfaces/IHttpRequest.h"
+#include "Interfaces/IHttpResponse.h"
+#include "HttpModule.h"
+#include "Templates/SharedPointerInternals.h" // For ESPMode
 #include "UObject/ObjectMacros.h"
 #include "AssetRegistry/AssetData.h"
 #include "JsonObjectConverter.h"
@@ -33,7 +38,7 @@ enum class ESceneGenieAssetType : uint8
  * Base struct for storing common asset properties
  */
 USTRUCT(BlueprintType)
-struct FSceneGenieAssetData
+struct SCENE_GENIE_API FSceneGenieAssetData
 {
 	GENERATED_BODY()
 
@@ -337,7 +342,7 @@ public:
 };
 
 USTRUCT(BlueprintType)
-struct FSceneGenieRequestPayload
+struct SCENE_GENIE_API FSceneGenieRequestPayload
 {
 	GENERATED_BODY()
 
@@ -358,7 +363,7 @@ struct FSceneGenieRequestPayload
  * Action received from the Scene Genie server
  */
 USTRUCT(BlueprintType)
-struct FSceneGenieAction
+struct SCENE_GENIE_API FSceneGenieAction
 {
     GENERATED_BODY()
 
@@ -408,7 +413,7 @@ enum class ELLMModel : uint8
  * Structure for LLM model configuration
  */
 USTRUCT(BlueprintType)
-struct FLLMModelConfig
+struct SCENE_GENIE_API FLLMModelConfig
 {
     GENERATED_BODY()
 
