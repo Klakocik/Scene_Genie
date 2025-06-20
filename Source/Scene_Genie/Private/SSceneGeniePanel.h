@@ -36,9 +36,6 @@ private:
 	/** Handler for generating a row in the asset list view */
 	TSharedRef<ITableRow> OnGenerateRowForAssetList(TSharedPtr<FSceneGenieAssetData> InItem, const TSharedRef<STableViewBase>& OwnerTable);
 
-	/** Handler for generating a row in the history list view */
-	TSharedRef<ITableRow> OnGenerateRowForHistoryList(TSharedPtr<FString> InItem, const TSharedRef<STableViewBase>& OwnerTable);
-
 	/** Handler for generating a widget in the LLM selector */
 	TSharedRef<SWidget> OnGenerateWidgetForLLMSelector(TSharedPtr<FString> InItem);
 
@@ -69,9 +66,6 @@ private:
 	/** The container for LLM options */
 	TArray<TSharedPtr<FString>> LLMOptions;
 
-	/** The container for chat history */
-	TArray<TSharedPtr<FString>> ChatHistory;
-
 	/** The user prompt text */
 	FString UserPrompt;
 
@@ -80,9 +74,6 @@ private:
 
 	/** The list view widget */
 	TSharedPtr<SListView<TSharedPtr<FSceneGenieAssetData>>> AssetListView;
-
-	/** The history list view widget */
-	TSharedPtr<SListView<TSharedPtr<FString>>> HistoryListView;
 
 	/** The conversation scroll box */
 	TSharedPtr<SScrollBox> ConversationScrollBox;
@@ -98,4 +89,10 @@ private:
 
 	/** Function to get provider name from enum */
 	FString GetProviderName(ELLMProvider Provider) const;
+
+	/** Function to gather current scene context (viewport camera and selected actor) */
+	FSceneGenieContext GatherSceneContext() const;
+
+	/** List of asset IDs placed in this session */
+	mutable TArray<FString> PlacedAssetIds;
 };

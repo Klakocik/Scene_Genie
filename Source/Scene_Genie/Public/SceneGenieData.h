@@ -468,6 +468,74 @@ struct SCENE_GENIE_API FLLMModelConfig
 };
 
 /**
+ * Structure for scene context information
+ */
+USTRUCT(BlueprintType)
+struct SCENE_GENIE_API FSceneGenieContext
+{
+    GENERATED_BODY()
+
+    /** Viewport camera position */
+    UPROPERTY(BlueprintReadWrite, Category = "Context")
+    FVector CameraPosition = FVector::ZeroVector;
+
+    /** Viewport camera forward direction */
+    UPROPERTY(BlueprintReadWrite, Category = "Context")
+    FVector CameraDirection = FVector::ForwardVector;
+
+    /** Viewport camera up vector */
+    UPROPERTY(BlueprintReadWrite, Category = "Context")
+    FVector CameraUp = FVector::UpVector;
+
+    /** Selected actor name */
+    UPROPERTY(BlueprintReadWrite, Category = "Context")
+    FString SelectedActorName;
+
+    /** Selected actor class type */
+    UPROPERTY(BlueprintReadWrite, Category = "Context")
+    FString SelectedActorType;
+
+    /** Selected actor position */
+    UPROPERTY(BlueprintReadWrite, Category = "Context")
+    FVector SelectedActorPosition = FVector::ZeroVector;
+
+    /** Selected actor bounds min */
+    UPROPERTY(BlueprintReadWrite, Category = "Context")
+    FVector SelectedActorBoundsMin = FVector::ZeroVector;
+
+    /** Selected actor bounds max */
+    UPROPERTY(BlueprintReadWrite, Category = "Context")
+    FVector SelectedActorBoundsMax = FVector::ZeroVector;
+
+    /** Whether an actor is selected */
+    UPROPERTY(BlueprintReadWrite, Category = "Context")
+    bool bHasSelectedActor = false;
+
+    /** Whether landscape exists in the level */
+    UPROPERTY(BlueprintReadWrite, Category = "Context")
+    bool bHasLandscape = false;
+
+    /** Sample points on the landscape for height reference */
+    UPROPERTY(BlueprintReadWrite, Category = "Context")
+    TArray<FVector> LandscapeHeightSamples;
+
+    /** World bounds of the current level */
+    UPROPERTY(BlueprintReadWrite, Category = "Context")
+    FVector WorldBoundsMin = FVector::ZeroVector;
+
+    /** World bounds of the current level */
+    UPROPERTY(BlueprintReadWrite, Category = "Context")
+    FVector WorldBoundsMax = FVector::ZeroVector;
+
+    /** Previously placed assets in this session (for relative placement) */
+    UPROPERTY(BlueprintReadWrite, Category = "Context")
+    TArray<FString> PlacedAssetIds;
+
+    /** Convert context to JSON string */
+    FString ToJson() const;
+};
+
+/**
  * Helper class for LLM operations
  */
 UCLASS()
@@ -479,6 +547,9 @@ public:
     /** Initialize the service with available models */
     static void Initialize();
 
+    /** Generate unified system prompt for all LLM providers */
+    static FString GenerateSystemPrompt();
+
     /** Get all available LLM models */
     static const TArray<FLLMModelConfig>& GetAvailableModels();
 
@@ -489,7 +560,8 @@ public:
     static TSharedRef<IHttpRequest, ESPMode::ThreadSafe> CreateApiRequest(
         const FLLMModelConfig& ModelConfig, 
         const FString& Prompt,
-        const TArray<TSharedPtr<FSceneGenieAssetData>>& Assets);
+        const TArray<TSharedPtr<FSceneGenieAssetData>>& Assets,
+        const FSceneGenieContext& Context = FSceneGenieContext());
 
     /** Parse API response based on provider */
     static TArray<FSceneGenieAction> ParseApiResponse(
@@ -513,19 +585,22 @@ private:
     static TSharedRef<IHttpRequest, ESPMode::ThreadSafe> CreateAnthropicApiRequest(
         const FLLMModelConfig& ModelConfig,
         const FString& Prompt,
-        const TArray<TSharedPtr<FSceneGenieAssetData>>& Assets);
+        const TArray<TSharedPtr<FSceneGenieAssetData>>& Assets,
+        const FSceneGenieContext& Context);
 
     /** Create OpenAI API request */
     static TSharedRef<IHttpRequest, ESPMode::ThreadSafe> CreateOpenAIApiRequest(
         const FLLMModelConfig& ModelConfig,
         const FString& Prompt,
-        const TArray<TSharedPtr<FSceneGenieAssetData>>& Assets);
+        const TArray<TSharedPtr<FSceneGenieAssetData>>& Assets,
+        const FSceneGenieContext& Context);
 
     /** Create Google API request */
     static TSharedRef<IHttpRequest, ESPMode::ThreadSafe> CreateGoogleApiRequest(
         const FLLMModelConfig& ModelConfig,
         const FString& Prompt,
-        const TArray<TSharedPtr<FSceneGenieAssetData>>& Assets);
+        const TArray<TSharedPtr<FSceneGenieAssetData>>& Assets,
+        const FSceneGenieContext& Context);
 
     /** Parse Anthropic API response */
     static TArray<FSceneGenieAction> ParseAnthropicApiResponse(const FString& Response);

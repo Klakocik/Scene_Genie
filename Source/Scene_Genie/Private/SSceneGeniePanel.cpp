@@ -24,6 +24,15 @@
 #include "Dom/JsonObject.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "Editor.h"
+#include "LevelEditorViewport.h"
+#include "EditorViewportClient.h"
+#include "Engine/Selection.h"
+#include "GameFramework/Actor.h"
+#include "Landscape.h"
+#include "LandscapeComponent.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
 
 #define LOCTEXT_NAMESPACE "FScene_GenieModule"
 
@@ -43,10 +52,6 @@ void SSceneGeniePanel::Construct(const FArguments& InArgs)
 	{
 		SelectedLLM = LLMOptions[0];
 	}
-	
-	ChatHistory.Add(MakeShareable(new FString(TEXT("Chat from 2024-05-21"))));
-	ChatHistory.Add(MakeShareable(new FString(TEXT("Old scene generation"))));
-	ChatHistory.Add(MakeShareable(new FString(TEXT("Test conversation"))));
 
 	ChildSlot
 	[
@@ -160,33 +165,6 @@ void SSceneGeniePanel::Construct(const FArguments& InArgs)
 				]
 			]
 		]
-		
-		// Purple: History panel
-		+ SSplitter::Slot()
-		.Value(0.2f)
-		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			.Padding(2)
-			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("HistoryHeader", "Chat History"))
-				.Font(FAppStyle::GetFontStyle("BoldFont"))
-			]
-			+ SVerticalBox::Slot()
-			.FillHeight(1.0f)
-			[
-				SNew(SBorder)
-				.Padding(FMargin(3))
-				.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
-				[
-					SAssignNew(HistoryListView, SListView<TSharedPtr<FString>>)
-					.ListItemsSource(&ChatHistory)
-					.OnGenerateRow(this, &SSceneGeniePanel::OnGenerateRowForHistoryList)
-				]
-			]
-		]
 	];
 }
 
@@ -281,16 +259,6 @@ TSharedRef<ITableRow> SSceneGeniePanel::OnGenerateRowForAssetList(TSharedPtr<FSc
 				SNew(STextBlock)
 				.Text(InItem->AssetClass ? FText::FromString(InItem->AssetClass->GetName()) : LOCTEXT("InvalidClass", "Invalid Class"))
 			]
-		];
-}
-
-TSharedRef<ITableRow> SSceneGeniePanel::OnGenerateRowForHistoryList(TSharedPtr<FString> InItem, const TSharedRef<STableViewBase>& OwnerTable)
-{
-	return SNew(STableRow<TSharedPtr<FString>>, OwnerTable)
-		.Padding(3.0f)
-		[
-			SNew(STextBlock)
-			.Text(FText::FromString(*InItem))
 		];
 }
 
@@ -436,11 +404,15 @@ FReply SSceneGeniePanel::OnSendClicked()
 	// Auto scroll
 	ConversationScrollBox->ScrollToEnd();
 	
+	// Gather scene context
+	FSceneGenieContext SceneContext = GatherSceneContext();
+	
 	// Create HTTP request using the LLMService
 	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> HttpRequest = ULLMService::CreateApiRequest(
 		ModelConfig,
 		UserPrompt,
-		DroppedAssets
+		DroppedAssets,
+		SceneContext
 	);
 
 	// Set up response handlers
@@ -727,7 +699,7 @@ FReply SSceneGeniePanel::OnSettingsClicked()
 	TSharedPtr<SWindow> SettingsWindow = SNew(SWindow)
 		.Title(LOCTEXT("SettingsWindowTitle", "Scene Genie Settings"))
 		.SizingRule(ESizingRule::Autosized)
-		.ClientSize(FVector2D(600, 400))
+		.ClientSize(FVector2D(800, 400))
 		.SupportsMaximize(false)
 		.SupportsMinimize(false);
 	
@@ -833,15 +805,9 @@ FReply SSceneGeniePanel::OnSettingsClicked()
 			.AutoHeight()
 			.Padding(0, 20, 0, 0)
 			[
-				SNew(SBorder)
-				.BorderImage(FAppStyle::GetBrush("Notification.Background"))
-				.BorderBackgroundColor(FLinearColor(0.1f, 0.1f, 0.2f, 0.5f))
-				.Padding(10)
-				[
-					SNew(STextBlock)
-					.Text(LOCTEXT("ApiKeysInstructions", "To set API keys, restart Unreal Editor with the environment variables set."))
-					.AutoWrapText(true)
-				]
+				SNew(STextBlock)
+				.Text(LOCTEXT("ApiKeysInstructions", "To set API keys, restart Unreal Editor with the environment variables set."))
+				.AutoWrapText(true)
 			]
 			+ SVerticalBox::Slot()
 			.AutoHeight()
@@ -894,6 +860,121 @@ FString SSceneGeniePanel::GetProviderName(ELLMProvider Provider) const
 		default:
 			return TEXT("Unknown Provider");
 	}
+}
+
+FSceneGenieContext SSceneGeniePanel::GatherSceneContext() const
+{
+	FSceneGenieContext Context;
+	
+	// Get the active viewport
+	if (GEditor)
+	{
+		// Get the active level viewport
+		FLevelEditorViewportClient* ViewportClient = nullptr;
+		for (FLevelEditorViewportClient* Client : GEditor->GetLevelViewportClients())
+		{
+			if (Client && Client->Viewport && Client->Viewport->HasFocus())
+			{
+				ViewportClient = Client;
+				break;
+			}
+		}
+		
+		// If no focused viewport, try to get the first one
+		if (!ViewportClient && GEditor->GetLevelViewportClients().Num() > 0)
+		{
+			ViewportClient = GEditor->GetLevelViewportClients()[0];
+		}
+		
+		// Extract camera information
+		if (ViewportClient)
+		{
+			Context.CameraPosition = ViewportClient->GetViewLocation();
+			Context.CameraDirection = ViewportClient->GetViewRotation().Vector();
+			Context.CameraUp = ViewportClient->GetViewRotation().RotateVector(FVector::UpVector);
+		}
+		
+		// Get selected actor information
+		USelection* Selection = GEditor->GetSelectedActors();
+		if (Selection && Selection->Num() > 0)
+		{
+			// Get the first selected actor
+			AActor* SelectedActor = Cast<AActor>(Selection->GetSelectedObject(0));
+			if (SelectedActor)
+			{
+				Context.bHasSelectedActor = true;
+				Context.SelectedActorName = SelectedActor->GetActorLabel();
+				Context.SelectedActorType = SelectedActor->GetClass()->GetName();
+				Context.SelectedActorPosition = SelectedActor->GetActorLocation();
+				
+				// Get actor bounds
+				FBox Bounds = SelectedActor->GetComponentsBoundingBox();
+				Context.SelectedActorBoundsMin = Bounds.Min;
+				Context.SelectedActorBoundsMax = Bounds.Max;
+			}
+		}
+		
+		// Get world information
+		if (UWorld* World = GEditor->GetEditorWorldContext().World())
+		{
+			// Get world bounds
+			FBox WorldBounds(ForceInit);
+			for (TActorIterator<AActor> ActorIt(World); ActorIt; ++ActorIt)
+			{
+				AActor* Actor = *ActorIt;
+				if (Actor && !Actor->IsHiddenEd() && Actor->IsEditable())
+				{
+					WorldBounds += Actor->GetComponentsBoundingBox();
+				}
+			}
+			
+			if (WorldBounds.IsValid)
+			{
+				Context.WorldBoundsMin = WorldBounds.Min;
+				Context.WorldBoundsMax = WorldBounds.Max;
+			}
+			
+			// Check for landscape
+			for (TActorIterator<ALandscape> LandscapeIt(World); LandscapeIt; ++LandscapeIt)
+			{
+				ALandscape* Landscape = *LandscapeIt;
+				if (Landscape)
+				{
+					Context.bHasLandscape = true;
+					
+					// Sample landscape heights at various points
+					// Create a grid of sample points around the camera position
+					const float SampleRadius = 5000.0f; // 50 meters
+					const int32 SampleCount = 5; // 5x5 grid
+					
+					for (int32 X = -SampleCount/2; X <= SampleCount/2; X++)
+					{
+						for (int32 Y = -SampleCount/2; Y <= SampleCount/2; Y++)
+						{
+							FVector SampleLocation = Context.CameraPosition;
+							SampleLocation.X += X * (SampleRadius / SampleCount);
+							SampleLocation.Y += Y * (SampleRadius / SampleCount);
+							
+							// Get landscape height at this location
+							FVector LandscapeLocation = Landscape->GetActorLocation();
+							FVector LocalPos = Landscape->GetTransform().InverseTransformPosition(SampleLocation);
+							
+							float Height = Landscape->GetHeightAtLocation(SampleLocation).Get(SampleLocation.Z);
+							
+							Context.LandscapeHeightSamples.Add(FVector(SampleLocation.X, SampleLocation.Y, Height));
+						}
+					}
+					
+					break; // Only process first landscape
+				}
+			}
+		}
+	}
+	
+	// Add previously placed asset IDs
+	Context.PlacedAssetIds = PlacedAssetIds;
+	
+	return Context;
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -8,9 +8,239 @@
 #include "Serialization/JsonSerializer.h"
 #include "Misc/SecureHash.h"
 
+// Implementation of FSceneGenieContext::ToJson
+FString FSceneGenieContext::ToJson() const
+{
+    TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
+    
+    // Add viewport camera info
+    TSharedPtr<FJsonObject> ViewportCamera = MakeShared<FJsonObject>();
+    
+    TSharedPtr<FJsonObject> CamPos = MakeShared<FJsonObject>();
+    CamPos->SetNumberField("x", CameraPosition.X);
+    CamPos->SetNumberField("y", CameraPosition.Y);
+    CamPos->SetNumberField("z", CameraPosition.Z);
+    ViewportCamera->SetObjectField("position", CamPos);
+    
+    TSharedPtr<FJsonObject> CamDir = MakeShared<FJsonObject>();
+    CamDir->SetNumberField("x", CameraDirection.X);
+    CamDir->SetNumberField("y", CameraDirection.Y);
+    CamDir->SetNumberField("z", CameraDirection.Z);
+    ViewportCamera->SetObjectField("direction", CamDir);
+    
+    TSharedPtr<FJsonObject> CamUp = MakeShared<FJsonObject>();
+    CamUp->SetNumberField("x", CameraUp.X);
+    CamUp->SetNumberField("y", CameraUp.Y);
+    CamUp->SetNumberField("z", CameraUp.Z);
+    ViewportCamera->SetObjectField("up", CamUp);
+    
+    JsonObject->SetObjectField("viewportCamera", ViewportCamera);
+    
+    // Add selected actor info if available
+    if (bHasSelectedActor)
+    {
+        TSharedPtr<FJsonObject> SelectedActor = MakeShared<FJsonObject>();
+        SelectedActor->SetStringField("name", SelectedActorName);
+        SelectedActor->SetStringField("type", SelectedActorType);
+        
+        TSharedPtr<FJsonObject> ActorPos = MakeShared<FJsonObject>();
+        ActorPos->SetNumberField("x", SelectedActorPosition.X);
+        ActorPos->SetNumberField("y", SelectedActorPosition.Y);
+        ActorPos->SetNumberField("z", SelectedActorPosition.Z);
+        SelectedActor->SetObjectField("position", ActorPos);
+        
+        TSharedPtr<FJsonObject> Bounds = MakeShared<FJsonObject>();
+        
+        TSharedPtr<FJsonObject> BoundsMin = MakeShared<FJsonObject>();
+        BoundsMin->SetNumberField("x", SelectedActorBoundsMin.X);
+        BoundsMin->SetNumberField("y", SelectedActorBoundsMin.Y);
+        BoundsMin->SetNumberField("z", SelectedActorBoundsMin.Z);
+        Bounds->SetObjectField("min", BoundsMin);
+        
+        TSharedPtr<FJsonObject> BoundsMax = MakeShared<FJsonObject>();
+        BoundsMax->SetNumberField("x", SelectedActorBoundsMax.X);
+        BoundsMax->SetNumberField("y", SelectedActorBoundsMax.Y);
+        BoundsMax->SetNumberField("z", SelectedActorBoundsMax.Z);
+        Bounds->SetObjectField("max", BoundsMax);
+        
+        SelectedActor->SetObjectField("bounds", Bounds);
+        
+        JsonObject->SetObjectField("selectedActor", SelectedActor);
+    }
+    
+    // Add landscape info
+    TSharedPtr<FJsonObject> Landscape = MakeShared<FJsonObject>();
+    Landscape->SetBoolField("exists", bHasLandscape);
+    
+    if (bHasLandscape && LandscapeHeightSamples.Num() > 0)
+    {
+        TArray<TSharedPtr<FJsonValue>> HeightPoints;
+        for (const FVector& Sample : LandscapeHeightSamples)
+        {
+            TSharedPtr<FJsonObject> Point = MakeShared<FJsonObject>();
+            Point->SetNumberField("x", Sample.X);
+            Point->SetNumberField("y", Sample.Y);
+            Point->SetNumberField("z", Sample.Z);
+            HeightPoints.Add(MakeShared<FJsonValueObject>(Point));
+        }
+        Landscape->SetArrayField("heightAtPoints", HeightPoints);
+    }
+    
+    JsonObject->SetObjectField("landscape", Landscape);
+    
+    // Add world bounds
+    TSharedPtr<FJsonObject> WorldBounds = MakeShared<FJsonObject>();
+    
+    TSharedPtr<FJsonObject> WorldMin = MakeShared<FJsonObject>();
+    WorldMin->SetNumberField("x", WorldBoundsMin.X);
+    WorldMin->SetNumberField("y", WorldBoundsMin.Y);
+    WorldMin->SetNumberField("z", WorldBoundsMin.Z);
+    WorldBounds->SetObjectField("min", WorldMin);
+    
+    TSharedPtr<FJsonObject> WorldMax = MakeShared<FJsonObject>();
+    WorldMax->SetNumberField("x", WorldBoundsMax.X);
+    WorldMax->SetNumberField("y", WorldBoundsMax.Y);
+    WorldMax->SetNumberField("z", WorldBoundsMax.Z);
+    WorldBounds->SetObjectField("max", WorldMax);
+    
+    JsonObject->SetObjectField("worldBounds", WorldBounds);
+    
+    // Add previously placed asset IDs
+    if (PlacedAssetIds.Num() > 0)
+    {
+        TArray<TSharedPtr<FJsonValue>> PlacedIds;
+        for (const FString& AssetId : PlacedAssetIds)
+        {
+            PlacedIds.Add(MakeShared<FJsonValueString>(AssetId));
+        }
+        JsonObject->SetArrayField("previouslyPlacedAssets", PlacedIds);
+    }
+    
+    FString OutputString;
+    TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&OutputString);
+    FJsonSerializer::Serialize(JsonObject.ToSharedRef(), Writer);
+    
+    return OutputString;
+}
+
 // Static initialization
 TArray<FLLMModelConfig> ULLMService::AvailableModels;
 TMap<ELLMProvider, FString> ULLMService::ApiKeys;
+
+FString ULLMService::GenerateSystemPrompt()
+{
+    return FString::Printf(
+        TEXT("You are an AI assistant specialized in generating Unreal Engine 5 scenes. Based on the provided assets and user prompt, ")
+        TEXT("you will generate a sequence of actions to create the requested scene.\n\n")
+        TEXT("CRITICAL: You must respond ONLY with a valid JSON array. No explanations, no comments, no text before or after the JSON.\n\n")
+        TEXT("ASSET INFORMATION:\n")
+        TEXT("You will receive a JSON object containing available assets with the following structure:\n")
+        TEXT("- name: Asset display name\n")
+        TEXT("- path: Full asset path (use this for asset references)\n")
+        TEXT("- assetType: Type of asset (StaticMesh, SkeletalMesh, Blueprint, etc.)\n")
+        TEXT("- boxExtent: Bounding box size {x, y, z}\n")
+        TEXT("- Additional type-specific properties (materials, bones, components, etc.)\n\n")
+        TEXT("CONTEXT DATA (when provided):\n")
+        TEXT("- viewportCamera: {position: {x,y,z}, direction: {x,y,z}, up: {x,y,z}}\n")
+        TEXT("- selectedActor: {name, type, position: {x,y,z}, bounds: {min: {x,y,z}, max: {x,y,z}}}\n")
+        TEXT("- landscape: {exists: bool, heightAtPoints: [{x,y,z}]} - use Z values for ground height\n")
+        TEXT("- worldBounds: {min: {x,y,z}, max: {x,y,z}} - the playable area limits\n")
+        TEXT("- previouslyPlacedAssets: [asset_ids] - IDs of assets placed in this session\n\n")
+        TEXT("AVAILABLE ACTIONS:\n")
+        TEXT("1. place_asset\n")
+        TEXT("   - asset_path: string (use 'path' from asset data)\n")
+        TEXT("   - location: {x: float, y: float, z: float}\n")
+        TEXT("   - rotation: {pitch: float, yaw: float, roll: float} (optional, defaults to 0,0,0)\n")
+        TEXT("   - scale: {x: float, y: float, z: float} (optional, defaults to 1,1,1)\n")
+        TEXT("   - asset_id: string (optional, assign a unique ID for later reference)\n\n")
+        TEXT("2. rotate_asset\n")
+        TEXT("   - asset_id: string (ID from place_asset or previouslyPlacedAssets)\n")
+        TEXT("   - rotation: {pitch: float, yaw: float, roll: float}\n")
+        TEXT("   - relative: bool (true for relative rotation, false for absolute)\n\n")
+        TEXT("3. set_scale\n")
+        TEXT("   - asset_id: string\n")
+        TEXT("   - scale: {x: float, y: float, z: float}\n\n")
+        TEXT("4. group_assets\n")
+        TEXT("   - asset_ids: [string] (array of asset IDs)\n")
+        TEXT("   - group_name: string\n\n")
+        TEXT("5. add_lighting\n")
+        TEXT("   - light_type: string (\"point\", \"spot\", \"directional\", \"rect\", \"sky\")\n")
+        TEXT("   - location: {x: float, y: float, z: float}\n")
+        TEXT("   - intensity: float (lumens for point/spot, lux for directional)\n")
+        TEXT("   - color: {r: float, g: float, b: float} (0-1 range)\n\n")
+        TEXT("6. apply_material\n")
+        TEXT("   - asset_id: string\n")
+        TEXT("   - material_path: string (path to material asset)\n")
+        TEXT("   - slot_index: int (material slot index, default 0)\n\n")
+        TEXT("7. align_to_surface\n")
+        TEXT("   - asset_id: string\n")
+        TEXT("   - trace_direction: {x: float, y: float, z: float} (default {0,0,-1} for down)\n")
+        TEXT("   - offset: float (distance from surface)\n\n")
+        TEXT("8. distribute_in_bounds\n")
+        TEXT("   - asset_paths: [string] (array of asset paths to place)\n")
+        TEXT("   - bounds_min: {x: float, y: float, z: float}\n")
+        TEXT("   - bounds_max: {x: float, y: float, z: float}\n")
+        TEXT("   - count: int (number of instances)\n")
+        TEXT("   - pattern: string (\"grid\", \"random\", \"circular\")\n")
+        TEXT("   - align_to_surface: bool (optional, default true)\n\n")
+        TEXT("SPATIAL REFERENCES:\n")
+        TEXT("- \"in front\"/\"behind\"/\"left\"/\"right\": Relative to viewport camera direction\n")
+        TEXT("- \"inside [object]\": Within bounds of selected or named object\n")
+        TEXT("- \"on top of [object]\": Use object's bounds.max.z + half of new object's boxExtent.z\n")
+        TEXT("- \"next to [object]\": Adjacent to previously placed object\n")
+        TEXT("- \"near\"/\"far\": Distance relative to camera or reference point\n\n")
+        TEXT("CRITICAL PLACEMENT RULES:\n")
+        TEXT("1. ALWAYS place objects on the ground/landscape by default (use landscape heightAtPoints if available)\n")
+        TEXT("2. When placing on terrain, set Z coordinate to match landscape height at that XY position\n")
+        TEXT("3. For stacking objects, calculate Z as: previous_object.z + previous_object.boxExtent.z + new_object.boxExtent.z\n")
+        TEXT("4. Use align_to_surface action after placement for precise ground alignment\n")
+        TEXT("5. Assign unique asset_id to each placed object for relative positioning\n")
+        TEXT("6. Reference previouslyPlacedAssets for \"near\", \"around\", or \"next to\" placements\n")
+        TEXT("7. Maintain realistic spacing - don't overlap objects unless requested\n")
+        TEXT("8. Unreal uses centimeters: 100 units = 1 meter\n\n")
+        TEXT("OUTPUT REQUIREMENTS:\n")
+        TEXT("- You MUST respond with ONLY a JSON array\n")
+        TEXT("- NO text before the JSON\n")
+        TEXT("- NO text after the JSON\n")
+        TEXT("- NO explanations or comments\n")
+        TEXT("- The JSON must start with [ and end with ]\n")
+        TEXT("- Each action must have \"action\" and \"parameters\" fields\n\n")
+        TEXT("Example response for placing chairs on ground:\n")
+        TEXT("[\n")
+        TEXT("  {\n")
+        TEXT("    \"action\": \"place_asset\",\n")
+        TEXT("    \"parameters\": {\n")
+        TEXT("      \"asset_path\": \"/Game/Props/SM_Chair\",\n")
+        TEXT("      \"location\": {\"x\": 0, \"y\": 0, \"z\": 0},\n")
+        TEXT("      \"asset_id\": \"chair_1\"\n")
+        TEXT("    }\n")
+        TEXT("  },\n")
+        TEXT("  {\n")
+        TEXT("    \"action\": \"align_to_surface\",\n")
+        TEXT("    \"parameters\": {\n")
+        TEXT("      \"asset_id\": \"chair_1\",\n")
+        TEXT("      \"offset\": 0\n")
+        TEXT("    }\n")
+        TEXT("  },\n")
+        TEXT("  {\n")
+        TEXT("    \"action\": \"place_asset\",\n")
+        TEXT("    \"parameters\": {\n")
+        TEXT("      \"asset_path\": \"/Game/Props/SM_Chair\",\n")
+        TEXT("      \"location\": {\"x\": 200, \"y\": 0, \"z\": 0},\n")
+        TEXT("      \"asset_id\": \"chair_2\"\n")
+        TEXT("    }\n")
+        TEXT("  },\n")
+        TEXT("  {\n")
+        TEXT("    \"action\": \"align_to_surface\",\n")
+        TEXT("    \"parameters\": {\n")
+        TEXT("      \"asset_id\": \"chair_2\",\n")
+        TEXT("      \"offset\": 0\n")
+        TEXT("    }\n")
+        TEXT("  }\n")
+        TEXT("]\n\n")
+        TEXT("REMEMBER: Output ONLY the JSON array. Nothing else.")
+    );
+}
 
 void ULLMService::Initialize()
 {
@@ -21,7 +251,7 @@ void ULLMService::Initialize()
     AvailableModels.Add(FLLMModelConfig(
         ELLMModel::Claude37SonnetThinking,
         ELLMProvider::Anthropic,
-        TEXT("claude-3-7-sonnet-20240808"),
+        TEXT("claude-3-7-sonnet-latest"),
         TEXT("Claude 3.7 Sonnet Thinking"),
         TEXT("https://api.anthropic.com/v1/messages"),
         0.5f, // lower temperature for "thinking"
@@ -33,7 +263,7 @@ void ULLMService::Initialize()
     AvailableModels.Add(FLLMModelConfig(
         ELLMModel::Claude37Sonnet,
         ELLMProvider::Anthropic,
-        TEXT("claude-3-7-sonnet-20240808"),
+        TEXT("claude-3-7-sonnet-latest"),
         TEXT("Claude 3.7 Sonnet"),
         TEXT("https://api.anthropic.com/v1/messages"),
         0.7f,
@@ -108,16 +338,17 @@ const FLLMModelConfig* ULLMService::GetModelConfig(ELLMModel Model)
 TSharedRef<IHttpRequest, ESPMode::ThreadSafe> ULLMService::CreateApiRequest(
     const FLLMModelConfig& ModelConfig,
     const FString& Prompt,
-    const TArray<TSharedPtr<FSceneGenieAssetData>>& Assets)
+    const TArray<TSharedPtr<FSceneGenieAssetData>>& Assets,
+    const FSceneGenieContext& Context)
 {
     switch (ModelConfig.Provider)
     {
         case ELLMProvider::Anthropic:
-            return CreateAnthropicApiRequest(ModelConfig, Prompt, Assets);
+            return CreateAnthropicApiRequest(ModelConfig, Prompt, Assets, Context);
         case ELLMProvider::OpenAI:
-            return CreateOpenAIApiRequest(ModelConfig, Prompt, Assets);
+            return CreateOpenAIApiRequest(ModelConfig, Prompt, Assets, Context);
         case ELLMProvider::Google:
-            return CreateGoogleApiRequest(ModelConfig, Prompt, Assets);
+            return CreateGoogleApiRequest(ModelConfig, Prompt, Assets, Context);
         default:
             // Default to a simple HTTP request
             TSharedRef<IHttpRequest, ESPMode::ThreadSafe> DefaultRequest = FHttpModule::Get().CreateRequest();
@@ -148,7 +379,8 @@ TArray<FSceneGenieAction> ULLMService::ParseApiResponse(
 TSharedRef<IHttpRequest, ESPMode::ThreadSafe> ULLMService::CreateAnthropicApiRequest(
     const FLLMModelConfig& ModelConfig,
     const FString& Prompt,
-    const TArray<TSharedPtr<FSceneGenieAssetData>>& Assets)
+    const TArray<TSharedPtr<FSceneGenieAssetData>>& Assets,
+    const FSceneGenieContext& Context)
 {
     TSharedRef<IHttpRequest, ESPMode::ThreadSafe> HttpRequest = FHttpModule::Get().CreateRequest();
     HttpRequest->SetVerb("POST");
@@ -158,14 +390,13 @@ TSharedRef<IHttpRequest, ESPMode::ThreadSafe> ULLMService::CreateAnthropicApiReq
     HttpRequest->SetHeader("anthropic-version", "2023-06-01");
 
     // Generate system prompt with asset information
-    FString SystemPrompt = FString::Printf(
-        TEXT("You are a Scene Generation Assistant for Unreal Engine. Your task is to generate a scene based on the user's prompt and the assets available.\n\n")
-        TEXT("Available actions: place_asset, rotate_asset, set_scale, group_assets, add_lighting, apply_material\n\n")
-        TEXT("Each action should have appropriate parameters. Return your actions as a JSON array.")
-    );
+    FString SystemPrompt = GenerateSystemPrompt();
 
     // Create asset descriptions
     FString AssetsJson = USceneGenieAssetProcessor::ConvertAssetsToJson(Assets);
+    
+    // Create context JSON
+    FString ContextJson = Context.ToJson();
     
     // Construct the JSON payload
     TSharedPtr<FJsonObject> JsonPayload = MakeShared<FJsonObject>();
@@ -176,10 +407,18 @@ TSharedRef<IHttpRequest, ESPMode::ThreadSafe> ULLMService::CreateAnthropicApiReq
     
     TArray<TSharedPtr<FJsonValue>> MessagesArray;
     
-    // Add user message with prompt and assets info
+    // Add user message with prompt, context, and assets info
     TSharedPtr<FJsonObject> UserMessage = MakeShared<FJsonObject>();
     UserMessage->SetStringField("role", "user");
-    UserMessage->SetStringField("content", Prompt + TEXT("\n\nHere are the available assets:\n") + AssetsJson);
+    
+    FString UserContent = Prompt;
+    UserContent += TEXT("\n\nContext information:\n");
+    UserContent += ContextJson;
+    UserContent += TEXT("\n\nAvailable assets:\n");
+    UserContent += AssetsJson;
+    UserContent += TEXT("\n\nRemember: Respond ONLY with a JSON array of actions. No explanations.");
+    
+    UserMessage->SetStringField("content", UserContent);
     MessagesArray.Add(MakeShared<FJsonValueObject>(UserMessage));
     
     JsonPayload->SetArrayField("messages", MessagesArray);
@@ -199,7 +438,8 @@ TSharedRef<IHttpRequest, ESPMode::ThreadSafe> ULLMService::CreateAnthropicApiReq
 TSharedRef<IHttpRequest, ESPMode::ThreadSafe> ULLMService::CreateOpenAIApiRequest(
     const FLLMModelConfig& ModelConfig,
     const FString& Prompt,
-    const TArray<TSharedPtr<FSceneGenieAssetData>>& Assets)
+    const TArray<TSharedPtr<FSceneGenieAssetData>>& Assets,
+    const FSceneGenieContext& Context)
 {
     TSharedRef<IHttpRequest, ESPMode::ThreadSafe> HttpRequest = FHttpModule::Get().CreateRequest();
     HttpRequest->SetVerb("POST");
@@ -208,14 +448,13 @@ TSharedRef<IHttpRequest, ESPMode::ThreadSafe> ULLMService::CreateOpenAIApiReques
     HttpRequest->SetHeader("Authorization", FString::Printf(TEXT("Bearer %s"), *GetApiKey(ELLMProvider::OpenAI)));
 
     // Generate system prompt
-    FString SystemPrompt = FString::Printf(
-        TEXT("You are a Scene Generation Assistant for Unreal Engine. Your task is to generate a scene based on the user's prompt and the assets available.\n\n")
-        TEXT("Available actions: place_asset, rotate_asset, set_scale, group_assets, add_lighting, apply_material\n\n")
-        TEXT("Each action should have appropriate parameters. Return your actions as a JSON array.")
-    );
+    FString SystemPrompt = GenerateSystemPrompt();
     
     // Create asset descriptions
     FString AssetsJson = USceneGenieAssetProcessor::ConvertAssetsToJson(Assets);
+    
+    // Create context JSON
+    FString ContextJson = Context.ToJson();
     
     // Construct the JSON payload
     TSharedPtr<FJsonObject> JsonPayload = MakeShared<FJsonObject>();
@@ -229,10 +468,18 @@ TSharedRef<IHttpRequest, ESPMode::ThreadSafe> ULLMService::CreateOpenAIApiReques
     SystemMessage->SetStringField("content", SystemPrompt);
     MessagesArray.Add(MakeShared<FJsonValueObject>(SystemMessage));
     
-    // Add user message with prompt and assets info
+    // Add user message with prompt, context, and assets info
     TSharedPtr<FJsonObject> UserMessage = MakeShared<FJsonObject>();
     UserMessage->SetStringField("role", "user");
-    UserMessage->SetStringField("content", Prompt + TEXT("\n\nHere are the available assets:\n") + AssetsJson);
+    
+    FString UserContent = Prompt;
+    UserContent += TEXT("\n\nContext information:\n");
+    UserContent += ContextJson;
+    UserContent += TEXT("\n\nAvailable assets:\n");
+    UserContent += AssetsJson;
+    UserContent += TEXT("\n\nRemember: Respond ONLY with a JSON array of actions. No explanations.");
+    
+    UserMessage->SetStringField("content", UserContent);
     MessagesArray.Add(MakeShared<FJsonValueObject>(UserMessage));
     
     JsonPayload->SetArrayField("messages", MessagesArray);
@@ -252,7 +499,8 @@ TSharedRef<IHttpRequest, ESPMode::ThreadSafe> ULLMService::CreateOpenAIApiReques
 TSharedRef<IHttpRequest, ESPMode::ThreadSafe> ULLMService::CreateGoogleApiRequest(
     const FLLMModelConfig& ModelConfig,
     const FString& Prompt,
-    const TArray<TSharedPtr<FSceneGenieAssetData>>& Assets)
+    const TArray<TSharedPtr<FSceneGenieAssetData>>& Assets,
+    const FSceneGenieContext& Context)
 {
     TSharedRef<IHttpRequest, ESPMode::ThreadSafe> HttpRequest = FHttpModule::Get().CreateRequest();
     HttpRequest->SetVerb("POST");
@@ -263,14 +511,13 @@ TSharedRef<IHttpRequest, ESPMode::ThreadSafe> ULLMService::CreateGoogleApiReques
     HttpRequest->SetHeader("Content-Type", "application/json");
 
     // Generate system prompt
-    FString SystemPrompt = FString::Printf(
-        TEXT("You are a Scene Generation Assistant for Unreal Engine. Your task is to generate a scene based on the user's prompt and the assets available.\n\n")
-        TEXT("Available actions: place_asset, rotate_asset, set_scale, group_assets, add_lighting, apply_material\n\n")
-        TEXT("Each action should have appropriate parameters. Return your actions as a JSON array.")
-    );
+    FString SystemPrompt = GenerateSystemPrompt();
     
     // Create asset descriptions
     FString AssetsJson = USceneGenieAssetProcessor::ConvertAssetsToJson(Assets);
+    
+    // Create context JSON
+    FString ContextJson = Context.ToJson();
     
     // Construct the JSON payload (Gemini format is different from OpenAI/Anthropic)
     TSharedPtr<FJsonObject> JsonPayload = MakeShared<FJsonObject>();
@@ -286,7 +533,15 @@ TSharedRef<IHttpRequest, ESPMode::ThreadSafe> ULLMService::CreateGoogleApiReques
     // Add user message as part
     TSharedPtr<FJsonObject> UserPart = MakeShared<FJsonObject>();
     UserPart->SetStringField("role", "user");
-    UserPart->SetStringField("parts", Prompt + TEXT("\n\nHere are the available assets:\n") + AssetsJson);
+    
+    FString UserContent = Prompt;
+    UserContent += TEXT("\n\nContext information:\n");
+    UserContent += ContextJson;
+    UserContent += TEXT("\n\nAvailable assets:\n");
+    UserContent += AssetsJson;
+    UserContent += TEXT("\n\nRemember: Respond ONLY with a JSON array of actions. No explanations.");
+    
+    UserPart->SetStringField("parts", UserContent);
     ContentsArray.Add(MakeShared<FJsonValueObject>(UserPart));
     
     JsonPayload->SetArrayField("contents", ContentsArray);
