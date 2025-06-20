@@ -171,13 +171,10 @@ TSharedRef<IHttpRequest, ESPMode::ThreadSafe> ULLMService::CreateAnthropicApiReq
     TSharedPtr<FJsonObject> JsonPayload = MakeShared<FJsonObject>();
     JsonPayload->SetStringField("model", ModelConfig.ModelId);
     
-    TArray<TSharedPtr<FJsonValue>> MessagesArray;
+    // Add system prompt as top-level parameter for Claude API
+    JsonPayload->SetStringField("system", SystemPrompt);
     
-    // Add system message
-    TSharedPtr<FJsonObject> SystemMessage = MakeShared<FJsonObject>();
-    SystemMessage->SetStringField("role", "system");
-    SystemMessage->SetStringField("content", SystemPrompt);
-    MessagesArray.Add(MakeShared<FJsonValueObject>(SystemMessage));
+    TArray<TSharedPtr<FJsonValue>> MessagesArray;
     
     // Add user message with prompt and assets info
     TSharedPtr<FJsonObject> UserMessage = MakeShared<FJsonObject>();
@@ -319,81 +316,86 @@ TArray<FSceneGenieAction> ULLMService::ParseAnthropicApiResponse(const FString& 
     if (FJsonSerializer::Deserialize(JsonReader, JsonObject) && JsonObject.IsValid())
     {
         // Extract content from Claude's response
-        const TSharedPtr<FJsonObject>* ContentObject;
-        if (JsonObject->TryGetObjectField("content", ContentObject))
+        // Claude's response format: { "content": [{ "type": "text", "text": "..." }] }
+        const TArray<TSharedPtr<FJsonValue>>* ContentArray;
+        if (JsonObject->TryGetArrayField("content", ContentArray) && ContentArray->Num() > 0)
         {
             FString Content;
-            if ((*ContentObject)->TryGetStringField("text", Content))
+            const TSharedPtr<FJsonObject>* ContentObj = nullptr;
+            if ((*ContentArray)[0]->TryGetObject(ContentObj) && ContentObj != nullptr)
             {
-                // Find JSON array in the content
-                int32 StartPos = Content.Find("[");
-                int32 EndPos = Content.FindLastCharByPredicate([](TCHAR C) { return C == ']'; });
-
-                if (StartPos != INDEX_NONE && EndPos != INDEX_NONE && EndPos > StartPos)
+                if ((*ContentObj)->TryGetStringField("text", Content))
                 {
-                    FString ActionsJson = Content.Mid(StartPos, EndPos - StartPos + 1);
-                    
-                    // Parse the JSON array
-                    TArray<TSharedPtr<FJsonValue>> ActionsArray;
-                    TSharedRef<TJsonReader<>> ActionsReader = TJsonReaderFactory<>::Create(ActionsJson);
-                    if (FJsonSerializer::Deserialize(ActionsReader, ActionsArray))
+                    // Find JSON array in the content
+                    int32 StartPos = Content.Find("[");
+                    int32 EndPos = Content.FindLastCharByPredicate([](TCHAR C) { return C == ']'; });
+
+                    if (StartPos != INDEX_NONE && EndPos != INDEX_NONE && EndPos > StartPos)
                     {
-                        for (const TSharedPtr<FJsonValue>& ActionValue : ActionsArray)
+                        FString ActionsJson = Content.Mid(StartPos, EndPos - StartPos + 1);
+                        
+                        // Parse the JSON array
+                        TArray<TSharedPtr<FJsonValue>> ActionsArray;
+                        TSharedRef<TJsonReader<>> ActionsReader = TJsonReaderFactory<>::Create(ActionsJson);
+                        if (FJsonSerializer::Deserialize(ActionsReader, ActionsArray))
                         {
-                            if (ActionValue->Type == EJson::Object)
+                            for (const TSharedPtr<FJsonValue>& ActionValue : ActionsArray)
                             {
-                                TSharedPtr<FJsonObject> ActionObject = ActionValue->AsObject();
-                                
-                                FString ActionName;
-                                if (ActionObject->TryGetStringField("ActionName", ActionName) || 
-                                    ActionObject->TryGetStringField("actionName", ActionName) ||
-                                    ActionObject->TryGetStringField("action", ActionName))
+                                if (ActionValue->Type == EJson::Object)
                                 {
-                                    FSceneGenieAction Action(ActionName);
+                                    TSharedPtr<FJsonObject> ActionObject = ActionValue->AsObject();
                                     
-                                    // Extract parameters
-                                    const TSharedPtr<FJsonObject>* ParamsObject;
-                                    if (ActionObject->TryGetObjectField("Parameters", ParamsObject) || 
-                                        ActionObject->TryGetObjectField("parameters", ParamsObject))
+                                    FString ActionName;
+                                    if (ActionObject->TryGetStringField("ActionName", ActionName) || 
+                                        ActionObject->TryGetStringField("actionName", ActionName) ||
+                                        ActionObject->TryGetStringField("action", ActionName))
                                     {
-                                        for (const auto& Pair : (*ParamsObject)->Values)
+                                        FSceneGenieAction Action(ActionName);
+                                        
+                                        // Extract parameters
+                                        const TSharedPtr<FJsonObject>* ParamsObject;
+                                        if (ActionObject->TryGetObjectField("Parameters", ParamsObject) || 
+                                            ActionObject->TryGetObjectField("parameters", ParamsObject))
                                         {
-                                            if (Pair.Value->Type == EJson::String)
+                                            for (const auto& Pair : (*ParamsObject)->Values)
                                             {
-                                                Action.Parameters.Add(Pair.Key, Pair.Value->AsString());
-                                            }
-                                            else
-                                            {
-                                                // Convert non-string values to string
-                                                FString ParamValueStr;
-                                                if (Pair.Value->Type == EJson::Number)
+                                                if (Pair.Value->Type == EJson::String)
                                                 {
-                                                    ParamValueStr = FString::SanitizeFloat(Pair.Value->AsNumber());
-                                                }
-                                                else if (Pair.Value->Type == EJson::Boolean)
-                                                {
-                                                    ParamValueStr = Pair.Value->AsBool() ? TEXT("true") : TEXT("false");
-                                                }
-                                                else if (Pair.Value->Type == EJson::Array)
-                                                {
-                                                    TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&ParamValueStr);
-                                                    FJsonSerializer::Serialize(Pair.Value->AsArray(), Writer);
-                                                }
-                                                else if (Pair.Value->Type == EJson::Object)
-                                                {
-                                                    TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&ParamValueStr);
-                                                    FJsonSerializer::Serialize(Pair.Value->AsObject().ToSharedRef(), Writer);
+                                                    Action.Parameters.Add(Pair.Key, Pair.Value->AsString());
                                                 }
                                                 else
                                                 {
-                                                    ParamValueStr = TEXT("null");
+                                                    // Convert non-string values to string
+                                                    FString ParamValueStr;
+                                                    if (Pair.Value->Type == EJson::Number)
+                                                    {
+                                                        ParamValueStr = FString::SanitizeFloat(Pair.Value->AsNumber());
+                                                    }
+                                                    else if (Pair.Value->Type == EJson::Boolean)
+                                                    {
+                                                        ParamValueStr = Pair.Value->AsBool() ? TEXT("true") : TEXT("false");
+                                                    }
+                                                    else if (Pair.Value->Type == EJson::Array)
+                                                    {
+                                                        TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&ParamValueStr);
+                                                        FJsonSerializer::Serialize(Pair.Value->AsArray(), Writer);
+                                                    }
+                                                    else if (Pair.Value->Type == EJson::Object)
+                                                    {
+                                                        TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&ParamValueStr);
+                                                        FJsonSerializer::Serialize(Pair.Value->AsObject().ToSharedRef(), Writer);
+                                                    }
+                                                    else
+                                                    {
+                                                        ParamValueStr = TEXT("null");
+                                                    }
+                                                    Action.Parameters.Add(Pair.Key, ParamValueStr);
                                                 }
-                                                Action.Parameters.Add(Pair.Key, ParamValueStr);
                                             }
                                         }
+                                        
+                                        Actions.Add(Action);
                                     }
-                                    
-                                    Actions.Add(Action);
                                 }
                             }
                         }

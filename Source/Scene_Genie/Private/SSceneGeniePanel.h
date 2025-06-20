@@ -9,6 +9,7 @@
 #include "SceneGenieData.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
 #include "Widgets/Input/SComboBox.h"
+#include "Widgets/SWindow.h"
 
 class SSceneGeniePanel : public SCompoundWidget
 {

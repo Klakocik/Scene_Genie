@@ -15,6 +15,8 @@
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/SWindow.h"
+#include "Framework/Application/SlateApplication.h"
 #include "HttpModule.h"
 #include "Interfaces/IHttpRequest.h"
 #include "Interfaces/IHttpResponse.h"
@@ -721,74 +723,151 @@ FReply SSceneGeniePanel::ClearAssets()
 
 FReply SSceneGeniePanel::OnSettingsClicked()
 {
-	// Create a message showing current API key status
-	TSharedPtr<SVerticalBox> SettingsWidget = SNew(SVerticalBox)
-		+ SVerticalBox::Slot()
-		.AutoHeight()
-		.Padding(5)
+	// Create the settings window first
+	TSharedPtr<SWindow> SettingsWindow = SNew(SWindow)
+		.Title(LOCTEXT("SettingsWindowTitle", "Scene Genie Settings"))
+		.SizingRule(ESizingRule::Autosized)
+		.ClientSize(FVector2D(600, 400))
+		.SupportsMaximize(false)
+		.SupportsMinimize(false);
+	
+	// Create the settings window content
+	TSharedPtr<SBorder> SettingsContent = SNew(SBorder)
+		.Padding(20)
+		.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
 		[
-			SNew(SBorder)
-			.Padding(10)
-			.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
-			.BorderBackgroundColor(FLinearColor(0.1f, 0.1f, 0.2f, 0.7f))
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(0, 0, 0, 20)
 			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				.Padding(0, 0, 0, 10)
+				SNew(STextBlock)
+				.Text(LOCTEXT("ApiKeysHeader", "API Key Status"))
+				.Font(FAppStyle::GetFontStyle("LargeFont"))
+			]
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(0, 0, 0, 10)
+			[
+				SNew(SBorder)
+				.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+				.Padding(10)
 				[
-					SNew(STextBlock)
-					.Text(LOCTEXT("ApiKeysHeader", "API Key Status"))
-					.Font(FAppStyle::GetFontStyle("BoldFont"))
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.FillWidth(0.4f)
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("AnthropicApiKeyLabel", "Anthropic API Key:"))
+						.Font(FAppStyle::GetFontStyle("BoldFont"))
+					]
+					+ SHorizontalBox::Slot()
+					.FillWidth(0.6f)
+					[
+						SNew(STextBlock)
+						.Text(FText::FromString(ULLMService::GetApiKey(ELLMProvider::Anthropic).IsEmpty() ? 
+							TEXT("❌ Not set - Set ANTHROPIC_API_KEY environment variable") : 
+							TEXT("✅ Set")))
+						.ColorAndOpacity(ULLMService::GetApiKey(ELLMProvider::Anthropic).IsEmpty() ? 
+							FLinearColor(1.0f, 0.3f, 0.3f) : FLinearColor(0.3f, 1.0f, 0.3f))
+					]
 				]
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				.Padding(0, 0, 0, 5)
+			]
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(0, 0, 0, 10)
+			[
+				SNew(SBorder)
+				.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+				.Padding(10)
 				[
-					SNew(STextBlock)
-					.Text(FText::Format(LOCTEXT("AnthropicApiKeyStatus", "Anthropic API Key: {0}"),
-						FText::FromString(ULLMService::GetApiKey(ELLMProvider::Anthropic).IsEmpty() ? 
-							TEXT("Not set - Set ANTHROPIC_API_KEY environment variable") : 
-							TEXT("Set ✓"))))
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.FillWidth(0.4f)
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("OpenAIApiKeyLabel", "OpenAI API Key:"))
+						.Font(FAppStyle::GetFontStyle("BoldFont"))
+					]
+					+ SHorizontalBox::Slot()
+					.FillWidth(0.6f)
+					[
+						SNew(STextBlock)
+						.Text(FText::FromString(ULLMService::GetApiKey(ELLMProvider::OpenAI).IsEmpty() ? 
+							TEXT("❌ Not set - Set OPENAI_API_KEY environment variable") : 
+							TEXT("✅ Set")))
+						.ColorAndOpacity(ULLMService::GetApiKey(ELLMProvider::OpenAI).IsEmpty() ? 
+							FLinearColor(1.0f, 0.3f, 0.3f) : FLinearColor(0.3f, 1.0f, 0.3f))
+					]
 				]
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				.Padding(0, 0, 0, 5)
+			]
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(0, 0, 0, 10)
+			[
+				SNew(SBorder)
+				.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+				.Padding(10)
 				[
-					SNew(STextBlock)
-					.Text(FText::Format(LOCTEXT("OpenAIApiKeyStatus", "OpenAI API Key: {0}"),
-						FText::FromString(ULLMService::GetApiKey(ELLMProvider::OpenAI).IsEmpty() ? 
-							TEXT("Not set - Set OPENAI_API_KEY environment variable") : 
-							TEXT("Set ✓"))))
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.FillWidth(0.4f)
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("GoogleApiKeyLabel", "Google API Key:"))
+						.Font(FAppStyle::GetFontStyle("BoldFont"))
+					]
+					+ SHorizontalBox::Slot()
+					.FillWidth(0.6f)
+					[
+						SNew(STextBlock)
+						.Text(FText::FromString(ULLMService::GetApiKey(ELLMProvider::Google).IsEmpty() ? 
+							TEXT("❌ Not set - Set GOOGLE_API_KEY environment variable") : 
+							TEXT("✅ Set")))
+						.ColorAndOpacity(ULLMService::GetApiKey(ELLMProvider::Google).IsEmpty() ? 
+							FLinearColor(1.0f, 0.3f, 0.3f) : FLinearColor(0.3f, 1.0f, 0.3f))
+					]
 				]
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				.Padding(0, 0, 0, 5)
-				[
-					SNew(STextBlock)
-					.Text(FText::Format(LOCTEXT("GoogleApiKeyStatus", "Google API Key: {0}"),
-						FText::FromString(ULLMService::GetApiKey(ELLMProvider::Google).IsEmpty() ? 
-							TEXT("Not set - Set GOOGLE_API_KEY environment variable") : 
-							TEXT("Set ✓"))))
-				]
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				.Padding(0, 10, 0, 0)
+			]
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(0, 20, 0, 0)
+			[
+				SNew(SBorder)
+				.BorderImage(FAppStyle::GetBrush("Notification.Background"))
+				.BorderBackgroundColor(FLinearColor(0.1f, 0.1f, 0.2f, 0.5f))
+				.Padding(10)
 				[
 					SNew(STextBlock)
 					.Text(LOCTEXT("ApiKeysInstructions", "To set API keys, restart Unreal Editor with the environment variables set."))
-					.Font(FAppStyle::GetFontStyle("ItalicFont"))
+					.AutoWrapText(true)
 				]
 			]
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.HAlign(HAlign_Right)
+			.Padding(0, 20, 0, 0)
+			[
+				SNew(SButton)
+				.Text(LOCTEXT("CloseButton", "Close"))
+				.ButtonStyle(FAppStyle::Get(), "FlatButton.Success")
+				.TextStyle(FAppStyle::Get(), "DialogButtonText")
+				.OnClicked_Lambda([WeakWindow = TWeakPtr<SWindow>(SettingsWindow)]()
+				{
+					// Close the settings window
+					if (TSharedPtr<SWindow> Window = WeakWindow.Pin())
+					{
+						FSlateApplication::Get().RequestDestroyWindow(Window.ToSharedRef());
+					}
+					return FReply::Handled();
+				})
+			]
 		];
+		
+	SettingsWindow->SetContent(SettingsContent.ToSharedRef());
 	
-	ConversationScrollBox->AddSlot()
-	[
-		SettingsWidget.ToSharedRef()
-	];
-	
-	// Auto scroll
-	ConversationScrollBox->ScrollToEnd();
+	// Show the window
+	FSlateApplication::Get().AddWindow(SettingsWindow.ToSharedRef());
 	
 	return FReply::Handled();
 }
