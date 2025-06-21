@@ -33,6 +33,8 @@
 #include "LandscapeComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Misc/Paths.h"
+#include "SceneGenieActionExecutor.h"
 
 #define LOCTEXT_NAMESPACE "FScene_GenieModule"
 
@@ -440,32 +442,127 @@ FReply SSceneGeniePanel::OnSendClicked()
 				}
 			}
 			
-			// Show the response in the conversation
-			TSharedPtr<SVerticalBox> ResponseWidget = SNew(SVerticalBox)
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				.Padding(5)
-				[
-					SNew(SBorder)
-					.Padding(10)
-					.BorderImage(FAppStyle::GetBrush("ChatMessage.Other"))
-					.BorderBackgroundColor(FLinearColor(0.0f, 0.12f, 0.2f, 0.7f))
+			// Execute the actions if we have any
+			if (Actions.Num() > 0)
+			{
+				// Show initial response
+				TSharedPtr<SVerticalBox> ResponseWidget = SNew(SVerticalBox)
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(5)
 					[
-						SNew(STextBlock)
-						.Text(FText::Format(LOCTEXT("SceneGenieResponse", "Received {0} actions from {1}"), 
-							FText::AsNumber(Actions.Num()),
-							FText::FromString(ModelConfig.DisplayName)))
-						.ColorAndOpacity(FLinearColor::White)
-					]
+						SNew(SBorder)
+						.Padding(10)
+						.BorderImage(FAppStyle::GetBrush("ChatMessage.Other"))
+						.BorderBackgroundColor(FLinearColor(0.0f, 0.12f, 0.2f, 0.7f))
+						[
+							SNew(STextBlock)
+							.Text(FText::Format(LOCTEXT("SceneGenieResponse", "🤖 {0} - Processing {1} actions..."), 
+								FText::FromString(ModelConfig.DisplayName),
+								FText::AsNumber(Actions.Num())))
+							.ColorAndOpacity(FLinearColor::White)
+						]
+					];
+				
+				ConversationScrollBox->AddSlot()
+				[
+					ResponseWidget.ToSharedRef()
 				];
-			
-			ConversationScrollBox->AddSlot()
-			[
-				ResponseWidget.ToSharedRef()
-			];
-			
-			// Auto scroll to bottom
-			ConversationScrollBox->ScrollToEnd();
+				
+				// Get the world
+				UWorld* World = GEditor->GetEditorWorldContext().World();
+				
+				// Execute actions
+				USceneGenieActionExecutor::ExecuteActions(
+					Actions,
+					World,
+					DroppedAssets,
+					PlacedActorsMap,
+					FOnActionExecutionUpdate::CreateLambda([this](const FString& UpdateMessage)
+					{
+						// Add action update to chat
+						TSharedPtr<SVerticalBox> UpdateWidget = SNew(SVerticalBox)
+							+ SVerticalBox::Slot()
+							.AutoHeight()
+							.Padding(15, 2)
+							[
+								SNew(STextBlock)
+								.Text(FText::FromString(UpdateMessage))
+								.ColorAndOpacity(FLinearColor(0.8f, 0.8f, 0.8f))
+								.Font(FAppStyle::GetFontStyle("SmallFont"))
+							];
+						
+						ConversationScrollBox->AddSlot()
+						[
+							UpdateWidget.ToSharedRef()
+						];
+						
+						ConversationScrollBox->ScrollToEnd();
+						
+						// Update placed asset IDs list if this was a place action
+						if (UpdateMessage.Contains(TEXT("Placed")))
+						{
+							// Extract asset ID from the message if possible
+							// This is a simple approach - could be improved
+							PlacedAssetIds.AddUnique(FString::Printf(TEXT("asset_%d"), PlacedAssetIds.Num()));
+						}
+					}),
+					FOnActionExecutionComplete::CreateLambda([this](bool bSuccess, const FString& CompleteMessage)
+					{
+						// Add completion message
+						TSharedPtr<SVerticalBox> CompleteWidget = SNew(SVerticalBox)
+							+ SVerticalBox::Slot()
+							.AutoHeight()
+							.Padding(5)
+							[
+								SNew(SBorder)
+								.Padding(10)
+								.BorderImage(FAppStyle::GetBrush(bSuccess ? "ChatMessage.Other" : "Notification.Background"))
+								.BorderBackgroundColor(bSuccess ? 
+									FLinearColor(0.0f, 0.3f, 0.0f, 0.7f) : 
+									FLinearColor(0.5f, 0.0f, 0.0f, 0.7f))
+								[
+									SNew(STextBlock)
+									.Text(FText::FromString(CompleteMessage))
+									.ColorAndOpacity(FLinearColor::White)
+								]
+							];
+						
+						ConversationScrollBox->AddSlot()
+						[
+							CompleteWidget.ToSharedRef()
+						];
+						
+						ConversationScrollBox->ScrollToEnd();
+					})
+				);
+			}
+			else
+			{
+				// No actions received
+				TSharedPtr<SVerticalBox> NoActionsWidget = SNew(SVerticalBox)
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(5)
+					[
+						SNew(SBorder)
+						.Padding(10)
+						.BorderImage(FAppStyle::GetBrush("ChatMessage.Other"))
+						.BorderBackgroundColor(FLinearColor(0.3f, 0.3f, 0.0f, 0.7f))
+						[
+							SNew(STextBlock)
+							.Text(FText::FromString(TEXT("🤖 No actions generated. Try providing more specific instructions or ensure assets are loaded.")))
+							.ColorAndOpacity(FLinearColor::White)
+						]
+					];
+				
+				ConversationScrollBox->AddSlot()
+				[
+					NoActionsWidget.ToSharedRef()
+				];
+				
+				ConversationScrollBox->ScrollToEnd();
+			}
 		}
 		else
 		{
@@ -612,30 +709,125 @@ FReply SSceneGeniePanel::UseLocalApi()
 				UE_LOG(LogTemp, Error, TEXT("Failed to parse Scene Genie response as JSON"));
 			}
 			
-			// Show the response in the conversation (in a different format than user messages)
-			TSharedPtr<SVerticalBox> ResponseWidget = SNew(SVerticalBox)
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				.Padding(5)
-				[
-					SNew(SBorder)
-					.Padding(10)
-					.BorderImage(FAppStyle::GetBrush("ChatMessage.Other"))
-					.BorderBackgroundColor(FLinearColor(0.0f, 0.12f, 0.2f, 0.7f))
+			// Execute the actions if we have any
+			if (Actions.Num() > 0)
+			{
+				// Show initial response
+				TSharedPtr<SVerticalBox> ResponseWidget = SNew(SVerticalBox)
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(5)
 					[
-						SNew(STextBlock)
-						.Text(FText::Format(LOCTEXT("SceneGenieLocalResponse", "Received {0} actions from local server"), FText::AsNumber(Actions.Num())))
-						.ColorAndOpacity(FLinearColor::White)
-					]
+						SNew(SBorder)
+						.Padding(10)
+						.BorderImage(FAppStyle::GetBrush("ChatMessage.Other"))
+						.BorderBackgroundColor(FLinearColor(0.0f, 0.12f, 0.2f, 0.7f))
+						[
+							SNew(STextBlock)
+							.Text(FText::Format(LOCTEXT("SceneGenieLocalResponse", "🤖 Local Server - Processing {0} actions..."), 
+								FText::AsNumber(Actions.Num())))
+							.ColorAndOpacity(FLinearColor::White)
+						]
+					];
+				
+				ConversationScrollBox->AddSlot()
+				[
+					ResponseWidget.ToSharedRef()
 				];
-			
-			ConversationScrollBox->AddSlot()
-			[
-				ResponseWidget.ToSharedRef()
-			];
-			
-			// Auto scroll to bottom
-			ConversationScrollBox->ScrollToEnd();
+				
+				// Get the world
+				UWorld* World = GEditor->GetEditorWorldContext().World();
+				
+				// Execute actions
+				USceneGenieActionExecutor::ExecuteActions(
+					Actions,
+					World,
+					DroppedAssets,
+					PlacedActorsMap,
+					FOnActionExecutionUpdate::CreateLambda([this](const FString& UpdateMessage)
+					{
+						// Add action update to chat
+						TSharedPtr<SVerticalBox> UpdateWidget = SNew(SVerticalBox)
+							+ SVerticalBox::Slot()
+							.AutoHeight()
+							.Padding(15, 2)
+							[
+								SNew(STextBlock)
+								.Text(FText::FromString(UpdateMessage))
+								.ColorAndOpacity(FLinearColor(0.8f, 0.8f, 0.8f))
+								.Font(FAppStyle::GetFontStyle("SmallFont"))
+							];
+						
+						ConversationScrollBox->AddSlot()
+						[
+							UpdateWidget.ToSharedRef()
+						];
+						
+						ConversationScrollBox->ScrollToEnd();
+						
+						// Update placed asset IDs list if this was a place action
+						if (UpdateMessage.Contains(TEXT("Placed")))
+						{
+							// Extract asset ID from the message if possible
+							PlacedAssetIds.AddUnique(FString::Printf(TEXT("asset_%d"), PlacedAssetIds.Num()));
+						}
+					}),
+					FOnActionExecutionComplete::CreateLambda([this](bool bSuccess, const FString& CompleteMessage)
+					{
+						// Add completion message
+						TSharedPtr<SVerticalBox> CompleteWidget = SNew(SVerticalBox)
+							+ SVerticalBox::Slot()
+							.AutoHeight()
+							.Padding(5)
+							[
+								SNew(SBorder)
+								.Padding(10)
+								.BorderImage(FAppStyle::GetBrush(bSuccess ? "ChatMessage.Other" : "Notification.Background"))
+								.BorderBackgroundColor(bSuccess ? 
+									FLinearColor(0.0f, 0.3f, 0.0f, 0.7f) : 
+									FLinearColor(0.5f, 0.0f, 0.0f, 0.7f))
+								[
+									SNew(STextBlock)
+									.Text(FText::FromString(CompleteMessage))
+									.ColorAndOpacity(FLinearColor::White)
+								]
+							];
+						
+						ConversationScrollBox->AddSlot()
+						[
+							CompleteWidget.ToSharedRef()
+						];
+						
+						ConversationScrollBox->ScrollToEnd();
+					})
+				);
+			}
+			else
+			{
+				// No actions received
+				TSharedPtr<SVerticalBox> NoActionsWidget = SNew(SVerticalBox)
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(5)
+					[
+						SNew(SBorder)
+						.Padding(10)
+						.BorderImage(FAppStyle::GetBrush("ChatMessage.Other"))
+						.BorderBackgroundColor(FLinearColor(0.3f, 0.3f, 0.0f, 0.7f))
+						[
+							SNew(STextBlock)
+							.Text(FText::FromString(TEXT("🤖 No actions generated. Try providing more specific instructions or ensure assets are loaded.")))
+							.ColorAndOpacity(FLinearColor::White)
+						]
+					];
+				
+				ConversationScrollBox->AddSlot()
+				[
+					NoActionsWidget.ToSharedRef()
+				];
+				
+				ConversationScrollBox->ScrollToEnd();
+			}
 		}
 		else
 		{
