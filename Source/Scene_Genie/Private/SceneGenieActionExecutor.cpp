@@ -20,7 +20,7 @@
 #include "LevelEditor.h"
 #include "Selection.h"
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "Engine/SkeletalMeshActor.h"
+#include "Animation/SkeletalMeshActor.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Json.h"
@@ -654,7 +654,7 @@ bool USceneGenieActionExecutor::ExecuteDistributeInBounds(
     if (Pattern == TEXT("grid"))
     {
         // Calculate grid dimensions
-        int32 GridSize = FMath::CeilToInt(FMath::Sqrt(Count));
+        int32 GridSize = FMath::CeilToInt(FMath::Sqrt(static_cast<float>(Count)));
         float StepX = (BoundsMax.X - BoundsMin.X) / (GridSize - 1);
         float StepY = (BoundsMax.Y - BoundsMin.Y) / (GridSize - 1);
 

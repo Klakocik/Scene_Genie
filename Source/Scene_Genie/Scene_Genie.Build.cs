@@ -40,7 +40,8 @@ public class Scene_Genie : ModuleRules
 				"LevelSequence",
 				"Niagara",
 				"MovieScene",
-				"AudioEditor"
+				"AudioEditor",
+				"Landscape"
 				// ... add other public dependencies that you statically link with here ...
 			}
 			);
@@ -52,6 +53,8 @@ public class Scene_Genie : ModuleRules
 				"InputCore",
 				"EditorFramework",
 				"ToolMenus",
+				"LevelEditor",
+				"EditorWidgets"
 				// ... add private dependencies that you statically link with here ...	
 			}
 			);

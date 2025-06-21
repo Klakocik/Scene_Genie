@@ -65,6 +65,8 @@ struct SCENE_GENIE_API FSceneGenieAssetData
 	
 	/** Generate JSON representation of this asset for LLM prompt */
 	virtual TSharedPtr<FJsonObject> ToJson() const;
+
+	virtual ~FSceneGenieAssetData() = default;
 };
 
 /**
@@ -92,6 +94,8 @@ struct FSceneGenieStaticMeshData : public FSceneGenieAssetData
 	
 	/** Generate JSON representation for static mesh */
 	virtual TSharedPtr<FJsonObject> ToJson() const override;
+
+	virtual ~FSceneGenieStaticMeshData() = default;
 };
 
 /**
@@ -116,6 +120,8 @@ struct FSceneGenieSkeletalMeshData : public FSceneGenieAssetData
 	
 	/** Generate JSON representation for skeletal mesh */
 	virtual TSharedPtr<FJsonObject> ToJson() const override;
+
+	virtual ~FSceneGenieSkeletalMeshData() = default;
 };
 
 /**
@@ -137,6 +143,8 @@ struct FSceneGenieAnimationData : public FSceneGenieAssetData
 	
 	/** Generate JSON representation for animation */
 	virtual TSharedPtr<FJsonObject> ToJson() const override;
+
+	virtual ~FSceneGenieAnimationData() = default;
 };
 
 /**
@@ -164,6 +172,8 @@ struct FSceneGenieTextureData : public FSceneGenieAssetData
 	
 	/** Generate JSON representation for texture */
 	virtual TSharedPtr<FJsonObject> ToJson() const override;
+
+	virtual ~FSceneGenieTextureData() = default;
 };
 
 /**
@@ -188,6 +198,8 @@ struct FSceneGenieMaterialData : public FSceneGenieAssetData
 	
 	/** Generate JSON representation for material */
 	virtual TSharedPtr<FJsonObject> ToJson() const override;
+
+	virtual ~FSceneGenieMaterialData() = default;
 };
 
 /**
@@ -209,6 +221,8 @@ struct FSceneGenieBlueprintData : public FSceneGenieAssetData
 	
 	/** Generate JSON representation for blueprint */
 	virtual TSharedPtr<FJsonObject> ToJson() const override;
+
+	virtual ~FSceneGenieBlueprintData() = default;
 };
 
 /**
@@ -227,6 +241,8 @@ struct FSceneGenieParticleSystemData : public FSceneGenieAssetData
 	
 	/** Generate JSON representation for particle system */
 	virtual TSharedPtr<FJsonObject> ToJson() const override;
+
+	virtual ~FSceneGenieParticleSystemData() = default;
 };
 
 /**
@@ -248,6 +264,8 @@ struct FSceneGenieNiagaraSystemData : public FSceneGenieAssetData
 	
 	/** Generate JSON representation for Niagara system */
 	virtual TSharedPtr<FJsonObject> ToJson() const override;
+
+	virtual ~FSceneGenieNiagaraSystemData() = default;
 };
 
 /**
@@ -272,6 +290,8 @@ struct FSceneGenieLevelSequenceData : public FSceneGenieAssetData
 	
 	/** Generate JSON representation for level sequence */
 	virtual TSharedPtr<FJsonObject> ToJson() const override;
+
+	virtual ~FSceneGenieLevelSequenceData() = default;
 };
 
 /**
@@ -296,6 +316,8 @@ struct FSceneGenieSoundCueData : public FSceneGenieAssetData
 	
 	/** Generate JSON representation for sound cue */
 	virtual TSharedPtr<FJsonObject> ToJson() const override;
+
+	virtual ~FSceneGenieSoundCueData() = default;
 };
 
 /**
@@ -323,6 +345,8 @@ struct FSceneGenieLandscapeData : public FSceneGenieAssetData
 	
 	/** Generate JSON representation for landscape */
 	virtual TSharedPtr<FJsonObject> ToJson() const override;
+
+	virtual ~FSceneGenieLandscapeData() = default;
 };
 
 /**

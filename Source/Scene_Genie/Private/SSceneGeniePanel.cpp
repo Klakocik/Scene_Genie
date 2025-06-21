@@ -2,6 +2,7 @@
 
 #include "SSceneGeniePanel.h"
 #include "SceneGenieData.h"
+#include "SceneGenieActionExecutor.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Layout/SBorder.h"
@@ -122,7 +123,7 @@ void SSceneGeniePanel::Construct(const FArguments& InArgs)
 				// Pink: LLM Selector and Send button
 				+ SVerticalBox::Slot()
 				.AutoHeight()
-				.Padding(0, 5, 0, 0)
+				.Padding(0, 5, 0, 5)
 				[
 					SNew(SHorizontalBox)
 
@@ -162,7 +163,7 @@ void SSceneGeniePanel::Construct(const FArguments& InArgs)
 					[
 						SNew(SButton)
 						.OnClicked(this, &SSceneGeniePanel::OnSendClicked)
-						.Text(LOCTEXT("GenerateButton", "Generate Scene"))
+						.Text(LOCTEXT("SendButton", "Send"))
 					]
 				]
 			]
@@ -328,6 +329,29 @@ FReply SSceneGeniePanel::OnSendClicked()
 	FString ApiKey = ULLMService::GetApiKey(ModelConfig.Provider);
 	if (ApiKey.IsEmpty())
 	{
+		// Add user message first
+		TSharedPtr<SVerticalBox> MessageWidget = SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(5)
+			[
+				SNew(SBorder)
+				.Padding(10)
+				.BorderImage(FAppStyle::GetBrush("ChatMessage.Self"))
+				.BorderBackgroundColor(FLinearColor(0.1f, 0.1f, 0.1f, 0.7f))
+				[
+					SNew(STextBlock)
+					.Text(FText::Format(LOCTEXT("UserPromptFormat", "User: {0}"), FText::FromString(UserPrompt)))
+					.ColorAndOpacity(FLinearColor::White)
+					.AutoWrapText(true)
+				]
+			];
+		
+		ConversationScrollBox->AddSlot()
+		[
+			MessageWidget.ToSharedRef()
+		];
+		
 		// Show error message about missing API key
 		TSharedPtr<SVerticalBox> ErrorWidget = SNew(SVerticalBox)
 			+ SVerticalBox::Slot()
@@ -340,9 +364,10 @@ FReply SSceneGeniePanel::OnSendClicked()
 				.BorderBackgroundColor(FLinearColor(0.5f, 0.0f, 0.0f, 0.7f))
 				[
 					SNew(STextBlock)
-					.Text(FText::Format(LOCTEXT("MissingApiKey", "Missing API key for {0}. Please set the environment variable."), 
+					.Text(FText::Format(LOCTEXT("MissingApiKey", "❌ Missing API key for {0}. Please set the environment variable."), 
 						FText::FromString(GetProviderName(ModelConfig.Provider))))
 					.ColorAndOpacity(FLinearColor::White)
+					.AutoWrapText(true)
 				]
 			];
 		
@@ -353,6 +378,10 @@ FReply SSceneGeniePanel::OnSendClicked()
 		
 		// Auto scroll
 		ConversationScrollBox->ScrollToEnd();
+		
+		// Reset the input field
+		PromptInputBox->SetText(FText::GetEmpty());
+		UserPrompt.Empty();
 		
 		UE_LOG(LogTemp, Error, TEXT("Missing API key for %s provider"), *GetProviderName(ModelConfig.Provider));
 		return FReply::Handled();
@@ -370,8 +399,9 @@ FReply SSceneGeniePanel::OnSendClicked()
 			.BorderBackgroundColor(FLinearColor(0.1f, 0.1f, 0.1f, 0.7f))
 			[
 				SNew(STextBlock)
-				.Text(FText::FromString(UserPrompt))
+				.Text(FText::Format(LOCTEXT("UserPromptFormat", "User: {0}"), FText::FromString(UserPrompt)))
 				.ColorAndOpacity(FLinearColor::White)
+				.AutoWrapText(true)
 			]
 		];
 	
@@ -380,27 +410,28 @@ FReply SSceneGeniePanel::OnSendClicked()
 		MessageWidget.ToSharedRef()
 	];
 	
-	// Create system indicator that shows which LLM is being used
-	TSharedPtr<SVerticalBox> SystemWidget = SNew(SVerticalBox)
+	// Create a response widget that can be updated with the actual response
+	TSharedPtr<STextBlock> ResponseTextBlock;
+	TSharedPtr<SVerticalBox> ResponseWidget = SNew(SVerticalBox)
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		.Padding(5)
 		[
 			SNew(SBorder)
-			.Padding(5)
-			.BorderImage(FAppStyle::GetBrush("Notification.Border"))
-			.BorderBackgroundColor(FLinearColor(0.1f, 0.1f, 0.2f, 0.7f))
+			.Padding(10)
+			.BorderImage(FAppStyle::GetBrush("ChatMessage.Other"))
+			.BorderBackgroundColor(FLinearColor(0.0f, 0.12f, 0.2f, 0.7f))
 			[
-				SNew(STextBlock)
-				.Text(FText::Format(LOCTEXT("ProcessingWith", "Processing with {0}..."), FText::FromString(ModelConfig.DisplayName)))
-				.ColorAndOpacity(FLinearColor(0.7f, 0.7f, 1.0f))
-				.Font(FAppStyle::GetFontStyle("SmallFont"))
+				SAssignNew(ResponseTextBlock, STextBlock)
+				.Text(FText::Format(LOCTEXT("ProcessingWith", "🤖 Processing with {0}..."), FText::FromString(ModelConfig.DisplayName)))
+				.ColorAndOpacity(FLinearColor::White)
+				.AutoWrapText(true)
 			]
 		];
 	
 	ConversationScrollBox->AddSlot()
 	[
-		SystemWidget.ToSharedRef()
+		ResponseWidget.ToSharedRef()
 	];
 	
 	// Auto scroll
@@ -408,6 +439,27 @@ FReply SSceneGeniePanel::OnSendClicked()
 	
 	// Gather scene context
 	FSceneGenieContext SceneContext = GatherSceneContext();
+	
+	// Log the full prompt being sent to LLM
+	UE_LOG(LogTemp, Log, TEXT("=== FULL LLM PROMPT BEING SENT ==="));
+	UE_LOG(LogTemp, Log, TEXT("User Prompt: %s"), *UserPrompt);
+	UE_LOG(LogTemp, Log, TEXT("Selected Model: %s (%s)"), *ModelConfig.DisplayName, *GetProviderName(ModelConfig.Provider));
+	UE_LOG(LogTemp, Log, TEXT("Dropped Assets Count: %d"), DroppedAssets.Num());
+	for (int32 i = 0; i < DroppedAssets.Num(); i++)
+	{
+		if (DroppedAssets[i].IsValid())
+		{
+			UE_LOG(LogTemp, Log, TEXT("  Asset %d: %s (%s)"), i, *DroppedAssets[i]->AssetName, *DroppedAssets[i]->AssetPath);
+		}
+	}
+	UE_LOG(LogTemp, Log, TEXT("Scene Context - Camera Position: %s"), *SceneContext.CameraPosition.ToString());
+	UE_LOG(LogTemp, Log, TEXT("Scene Context - Has Selected Actor: %s"), SceneContext.bHasSelectedActor ? TEXT("true") : TEXT("false"));
+	if (SceneContext.bHasSelectedActor)
+	{
+		UE_LOG(LogTemp, Log, TEXT("Scene Context - Selected Actor: %s (%s)"), *SceneContext.SelectedActorName, *SceneContext.SelectedActorType);
+	}
+	UE_LOG(LogTemp, Log, TEXT("Scene Context - Has Landscape: %s"), SceneContext.bHasLandscape ? TEXT("true") : TEXT("false"));
+	UE_LOG(LogTemp, Log, TEXT("=== END FULL LLM PROMPT ==="));
 	
 	// Create HTTP request using the LLMService
 	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> HttpRequest = ULLMService::CreateApiRequest(
@@ -418,7 +470,7 @@ FReply SSceneGeniePanel::OnSendClicked()
 	);
 
 	// Set up response handlers
-	HttpRequest->OnProcessRequestComplete().BindLambda([this, ModelConfig](FHttpRequestPtr Request, FHttpResponsePtr Response, bool bSuccess)
+	HttpRequest->OnProcessRequestComplete().BindLambda([this, ModelConfig, ResponseTextBlock](FHttpRequestPtr Request, FHttpResponsePtr Response, bool bSuccess)
 	{
 		if (bSuccess && Response.IsValid())
 		{
@@ -427,6 +479,12 @@ FReply SSceneGeniePanel::OnSendClicked()
 			
 			// Log the response
 			UE_LOG(LogTemp, Log, TEXT("LLM API response: %s"), *ResponseBody);
+			
+			// Update the response text to show the raw response
+			if (ResponseTextBlock.IsValid())
+			{
+				ResponseTextBlock->SetText(FText::FromString(ResponseBody));
+			}
 			
 			// Parse the response using the LLMService
 			TArray<FSceneGenieAction> Actions = ULLMService::ParseApiResponse(ModelConfig, ResponseBody);
@@ -445,28 +503,24 @@ FReply SSceneGeniePanel::OnSendClicked()
 			// Execute the actions if we have any
 			if (Actions.Num() > 0)
 			{
-				// Show initial response
-				TSharedPtr<SVerticalBox> ResponseWidget = SNew(SVerticalBox)
+				// Update the response text to show we're processing actions
+				TSharedPtr<SVerticalBox> UpdateWidget = SNew(SVerticalBox)
 					+ SVerticalBox::Slot()
 					.AutoHeight()
-					.Padding(5)
+					.Padding(15, 2)
 					[
-						SNew(SBorder)
-						.Padding(10)
-						.BorderImage(FAppStyle::GetBrush("ChatMessage.Other"))
-						.BorderBackgroundColor(FLinearColor(0.0f, 0.12f, 0.2f, 0.7f))
-						[
-							SNew(STextBlock)
-							.Text(FText::Format(LOCTEXT("SceneGenieResponse", "🤖 {0} - Processing {1} actions..."), 
-								FText::FromString(ModelConfig.DisplayName),
-								FText::AsNumber(Actions.Num())))
-							.ColorAndOpacity(FLinearColor::White)
-						]
+						SNew(STextBlock)
+						.Text(FText::Format(LOCTEXT("SceneGenieResponse", "🤖 {0} - Processing {1} actions..."),
+							FText::FromString(ModelConfig.DisplayName),
+							FText::AsNumber(Actions.Num())))
+						.ColorAndOpacity(FLinearColor(0.8f, 0.8f, 0.8f))
+						.Font(FAppStyle::GetFontStyle("SmallFont"))
+						.AutoWrapText(true)
 					];
-				
+
 				ConversationScrollBox->AddSlot()
 				[
-					ResponseWidget.ToSharedRef()
+					UpdateWidget.ToSharedRef()
 				];
 				
 				// Get the world
@@ -490,6 +544,7 @@ FReply SSceneGeniePanel::OnSendClicked()
 								.Text(FText::FromString(UpdateMessage))
 								.ColorAndOpacity(FLinearColor(0.8f, 0.8f, 0.8f))
 								.Font(FAppStyle::GetFontStyle("SmallFont"))
+								.AutoWrapText(true)
 							];
 						
 						ConversationScrollBox->AddSlot()
@@ -507,7 +562,7 @@ FReply SSceneGeniePanel::OnSendClicked()
 							PlacedAssetIds.AddUnique(FString::Printf(TEXT("asset_%d"), PlacedAssetIds.Num()));
 						}
 					}),
-					FOnActionExecutionComplete::CreateLambda([this](bool bSuccess, const FString& CompleteMessage)
+					FOnActionExecutionComplete::CreateLambda([this, ResponseTextBlock](bool bSuccess, const FString& CompleteMessage)
 					{
 						// Add completion message
 						TSharedPtr<SVerticalBox> CompleteWidget = SNew(SVerticalBox)
@@ -525,6 +580,7 @@ FReply SSceneGeniePanel::OnSendClicked()
 									SNew(STextBlock)
 									.Text(FText::FromString(CompleteMessage))
 									.ColorAndOpacity(FLinearColor::White)
+									.AutoWrapText(true)
 								]
 							];
 						
@@ -539,28 +595,25 @@ FReply SSceneGeniePanel::OnSendClicked()
 			}
 			else
 			{
-				// No actions received
+				// No actions received - the response text already contains the raw response.
+				// We can add a small message below it.
 				TSharedPtr<SVerticalBox> NoActionsWidget = SNew(SVerticalBox)
 					+ SVerticalBox::Slot()
 					.AutoHeight()
-					.Padding(5)
+					.Padding(15, 2)
 					[
-						SNew(SBorder)
-						.Padding(10)
-						.BorderImage(FAppStyle::GetBrush("ChatMessage.Other"))
-						.BorderBackgroundColor(FLinearColor(0.3f, 0.3f, 0.0f, 0.7f))
-						[
-							SNew(STextBlock)
-							.Text(FText::FromString(TEXT("🤖 No actions generated. Try providing more specific instructions or ensure assets are loaded.")))
-							.ColorAndOpacity(FLinearColor::White)
-						]
+						SNew(STextBlock)
+						.Text(LOCTEXT("NoActionsGenerated", "🤖 No actions generated from the response."))
+						.ColorAndOpacity(FLinearColor(0.8f, 0.8f, 0.8f))
+						.Font(FAppStyle::GetFontStyle("SmallFont"))
+						.AutoWrapText(true)
 					];
-				
+
 				ConversationScrollBox->AddSlot()
 				[
 					NoActionsWidget.ToSharedRef()
 				];
-				
+
 				ConversationScrollBox->ScrollToEnd();
 			}
 		}
@@ -575,27 +628,12 @@ FReply SSceneGeniePanel::OnSendClicked()
 					*Response->GetContentAsString());
 			}
 			
-			// Show error in conversation
-			TSharedPtr<SVerticalBox> ErrorWidget = SNew(SVerticalBox)
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				.Padding(5)
-				[
-					SNew(SBorder)
-					.Padding(10)
-					.BorderImage(FAppStyle::GetBrush("Notification.Background"))
-					.BorderBackgroundColor(FLinearColor(0.5f, 0.0f, 0.0f, 0.7f))
-					[
-						SNew(STextBlock)
-						.Text(FText::FromString(TEXT("Failed to connect to API. Using local server as fallback.")))
-						.ColorAndOpacity(FLinearColor::White)
-					]
-				];
-			
-			ConversationScrollBox->AddSlot()
-			[
-				ErrorWidget.ToSharedRef()
-			];
+			// Update response text with error and try local API as fallback
+			if (ResponseTextBlock.IsValid())
+			{
+				ResponseTextBlock->SetText(FText::FromString(TEXT("❌ Failed to connect to API. Using local server as fallback...")));
+				ResponseTextBlock->SetAutoWrapText(true);
+			}
 			
 			// Auto scroll to bottom
 			ConversationScrollBox->ScrollToEnd();
@@ -679,12 +717,12 @@ FReply SSceneGeniePanel::UseLocalApi()
 					if (ActionObject.IsValid())
 					{
 						FString ActionName;
-						if (ActionObject->TryGetStringField("ActionName", ActionName))
+						                        if (ActionObject->TryGetStringField(TEXT("ActionName"), ActionName))
 						{
 							FSceneGenieAction Action(ActionName);
 							
 							const TSharedPtr<FJsonObject>* ParametersObject;
-							if (ActionObject->TryGetObjectField("Parameters", ParametersObject))
+							if (ActionObject->TryGetObjectField(TEXT("Parameters"), ParametersObject))
 							{
 								for (const auto& Pair : (*ParametersObject)->Values)
 								{
@@ -727,6 +765,7 @@ FReply SSceneGeniePanel::UseLocalApi()
 							.Text(FText::Format(LOCTEXT("SceneGenieLocalResponse", "🤖 Local Server - Processing {0} actions..."), 
 								FText::AsNumber(Actions.Num())))
 							.ColorAndOpacity(FLinearColor::White)
+							.AutoWrapText(true)
 						]
 					];
 				
@@ -756,6 +795,7 @@ FReply SSceneGeniePanel::UseLocalApi()
 								.Text(FText::FromString(UpdateMessage))
 								.ColorAndOpacity(FLinearColor(0.8f, 0.8f, 0.8f))
 								.Font(FAppStyle::GetFontStyle("SmallFont"))
+								.AutoWrapText(true)
 							];
 						
 						ConversationScrollBox->AddSlot()
@@ -790,6 +830,7 @@ FReply SSceneGeniePanel::UseLocalApi()
 									SNew(STextBlock)
 									.Text(FText::FromString(CompleteMessage))
 									.ColorAndOpacity(FLinearColor::White)
+									.AutoWrapText(true)
 								]
 							];
 						
@@ -818,6 +859,7 @@ FReply SSceneGeniePanel::UseLocalApi()
 							SNew(STextBlock)
 							.Text(FText::FromString(TEXT("🤖 No actions generated. Try providing more specific instructions or ensure assets are loaded.")))
 							.ColorAndOpacity(FLinearColor::White)
+							.AutoWrapText(true)
 						]
 					];
 				
@@ -854,6 +896,7 @@ FReply SSceneGeniePanel::UseLocalApi()
 						SNew(STextBlock)
 						.Text(FText::FromString(TEXT("Failed to connect to server. Please check server status and try again.")))
 						.ColorAndOpacity(FLinearColor::White)
+						.AutoWrapText(true)
 					]
 				];
 			
