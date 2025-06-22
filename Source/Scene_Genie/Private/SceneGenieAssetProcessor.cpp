@@ -65,6 +65,11 @@ TSharedPtr<FJsonObject> FSceneGenieAssetData::ToJson() const
     }
     JsonObject->SetObjectField("customProperties", CustomPropsObject);
     
+    // Add enhanced properties
+    JsonObject->SetObjectField("visualProperties", VisualProperties.ToJson());
+    JsonObject->SetObjectField("semanticInfo", SemanticInfo.ToJson());
+    JsonObject->SetObjectField("performanceMetrics", PerformanceMetrics.ToJson());
+    
     return JsonObject;
 }
 

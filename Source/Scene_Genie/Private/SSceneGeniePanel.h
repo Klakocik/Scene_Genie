@@ -90,8 +90,23 @@ private:
 	/** Function to get provider name from enum */
 	FString GetProviderName(ELLMProvider Provider) const;
 
-	/** Function to gather current scene context (viewport camera and selected actor) */
+	/** Gather enhanced scene context (viewport camera, selected actor, and scene analysis) */
 	FSceneGenieContext GatherSceneContext() const;
+
+	/** Gather scene composition data */
+	FSceneGenieComposition GatherSceneComposition(UWorld* World) const;
+
+	/** Gather environment information */
+	FSceneGenieEnvironment GatherEnvironmentInfo(UWorld* World) const;
+
+	/** Gather lighting information */
+	FSceneGenieLighting GatherLightingInfo(UWorld* World) const;
+
+	/** Gather performance state */
+	FSceneGeniePerformanceState GatherPerformanceState(UWorld* World) const;
+
+	/** Analyze asset for enhanced properties */
+	void AnalyzeAssetProperties(TSharedPtr<FSceneGenieAssetData> AssetData) const;
 
 	/** List of asset IDs placed in this session */
 	mutable TArray<FString> PlacedAssetIds;

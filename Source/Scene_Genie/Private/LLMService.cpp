@@ -8,6 +8,255 @@
 #include "Serialization/JsonSerializer.h"
 #include "Misc/SecureHash.h"
 
+// Implementation of enhanced structure JSON conversions
+TSharedPtr<FJsonObject> FSceneGenieVisualProperties::ToJson() const
+{
+    TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
+    
+    // Add dominant colors
+    TArray<TSharedPtr<FJsonValue>> ColorsArray;
+    for (const FLinearColor& Color : DominantColors)
+    {
+        TSharedPtr<FJsonObject> ColorObj = MakeShared<FJsonObject>();
+        ColorObj->SetNumberField("r", Color.R);
+        ColorObj->SetNumberField("g", Color.G);
+        ColorObj->SetNumberField("b", Color.B);
+        ColorsArray.Add(MakeShared<FJsonValueObject>(ColorObj));
+    }
+    JsonObject->SetArrayField("dominantColors", ColorsArray);
+    
+    // Add visual style
+    FString StyleStr = TEXT("Unknown");
+    UEnum* StyleEnum = StaticEnum<ESceneGenieVisualStyle>();
+    if (StyleEnum)
+    {
+        StyleStr = StyleEnum->GetNameStringByValue(static_cast<int64>(VisualStyle));
+        StyleStr.RemoveFromStart(TEXT("ESceneGenieVisualStyle::"));
+    }
+    JsonObject->SetStringField("visualStyle", StyleStr);
+    
+    JsonObject->SetNumberField("averageRoughness", AverageRoughness);
+    JsonObject->SetNumberField("averageMetallic", AverageMetallic);
+    JsonObject->SetBoolField("hasTransparency", bHasTransparency);
+    JsonObject->SetBoolField("hasEmissive", bHasEmissive);
+    JsonObject->SetNumberField("maxTextureResolution", MaxTextureResolution);
+    
+    return JsonObject;
+}
+
+TSharedPtr<FJsonObject> FSceneGenieSemanticInfo::ToJson() const
+{
+    TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
+    
+    // Add usage context
+    FString ContextStr = TEXT("Unknown");
+    UEnum* ContextEnum = StaticEnum<ESceneGenieUsageContext>();
+    if (ContextEnum)
+    {
+        ContextStr = ContextEnum->GetNameStringByValue(static_cast<int64>(UsageContext));
+        ContextStr.RemoveFromStart(TEXT("ESceneGenieUsageContext::"));
+    }
+    JsonObject->SetStringField("usageContext", ContextStr);
+    
+    // Add tags
+    TArray<TSharedPtr<FJsonValue>> TagsArray;
+    for (const FString& Tag : Tags)
+    {
+        TagsArray.Add(MakeShared<FJsonValueString>(Tag));
+    }
+    JsonObject->SetArrayField("tags", TagsArray);
+    
+    JsonObject->SetStringField("theme", Theme);
+    JsonObject->SetNumberField("humanScaleReference", HumanScaleReference);
+    
+    // Add related assets
+    TArray<TSharedPtr<FJsonValue>> RelatedArray;
+    for (const FString& Asset : RelatedAssets)
+    {
+        RelatedArray.Add(MakeShared<FJsonValueString>(Asset));
+    }
+    JsonObject->SetArrayField("relatedAssets", RelatedArray);
+    
+    JsonObject->SetStringField("usageHint", UsageHint);
+    
+    return JsonObject;
+}
+
+TSharedPtr<FJsonObject> FSceneGeniePerformanceMetrics::ToJson() const
+{
+    TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
+    
+    JsonObject->SetNumberField("vertexCount", VertexCount);
+    JsonObject->SetNumberField("triangleCount", TriangleCount);
+    JsonObject->SetNumberField("drawCalls", DrawCalls);
+    JsonObject->SetNumberField("textureMemoryKB", TextureMemoryKB);
+    JsonObject->SetNumberField("lodCount", LODCount);
+    
+    // Add LOD triangle counts
+    TArray<TSharedPtr<FJsonValue>> LODArray;
+    for (int32 Count : LODTriangleCounts)
+    {
+        LODArray.Add(MakeShared<FJsonValueNumber>(Count));
+    }
+    JsonObject->SetArrayField("lodTriangleCounts", LODArray);
+    
+    return JsonObject;
+}
+
+FString FSceneGenieComposition::ToJson() const
+{
+    TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
+    
+    // Add actor type positions
+    TSharedPtr<FJsonObject> TypePositions = MakeShared<FJsonObject>();
+    for (const auto& Pair : ActorTypePositions)
+    {
+        TArray<TSharedPtr<FJsonValue>> PositionsArray;
+        for (const FVector& Pos : Pair.Value)
+        {
+            TSharedPtr<FJsonObject> PosObj = MakeShared<FJsonObject>();
+            PosObj->SetNumberField("x", Pos.X);
+            PosObj->SetNumberField("y", Pos.Y);
+            PosObj->SetNumberField("z", Pos.Z);
+            PositionsArray.Add(MakeShared<FJsonValueObject>(PosObj));
+        }
+        TypePositions->SetArrayField(Pair.Key, PositionsArray);
+    }
+    JsonObject->SetObjectField("actorTypePositions", TypePositions);
+    
+    // Add high density areas
+    TArray<TSharedPtr<FJsonValue>> DensityArray;
+    for (const FVector& Area : HighDensityAreas)
+    {
+        TSharedPtr<FJsonObject> AreaObj = MakeShared<FJsonObject>();
+        AreaObj->SetNumberField("x", Area.X);
+        AreaObj->SetNumberField("y", Area.Y);
+        AreaObj->SetNumberField("z", Area.Z);
+        DensityArray.Add(MakeShared<FJsonValueObject>(AreaObj));
+    }
+    JsonObject->SetArrayField("highDensityAreas", DensityArray);
+    
+    // Add focal points
+    TArray<TSharedPtr<FJsonValue>> FocalArray;
+    for (const FVector& Point : FocalPoints)
+    {
+        TSharedPtr<FJsonObject> PointObj = MakeShared<FJsonObject>();
+        PointObj->SetNumberField("x", Point.X);
+        PointObj->SetNumberField("y", Point.Y);
+        PointObj->SetNumberField("z", Point.Z);
+        FocalArray.Add(MakeShared<FJsonValueObject>(PointObj));
+    }
+    JsonObject->SetArrayField("focalPoints", FocalArray);
+    
+    // Add center of mass
+    TSharedPtr<FJsonObject> CenterObj = MakeShared<FJsonObject>();
+    CenterObj->SetNumberField("x", SceneCenterOfMass.X);
+    CenterObj->SetNumberField("y", SceneCenterOfMass.Y);
+    CenterObj->SetNumberField("z", SceneCenterOfMass.Z);
+    JsonObject->SetObjectField("sceneCenterOfMass", CenterObj);
+    
+    JsonObject->SetNumberField("totalActorCount", TotalActorCount);
+    
+    FString OutputString;
+    TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&OutputString);
+    FJsonSerializer::Serialize(JsonObject.ToSharedRef(), Writer);
+    
+    return OutputString;
+}
+
+FString FSceneGenieEnvironment::ToJson() const
+{
+    TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
+    
+    JsonObject->SetStringField("environmentType", EnvironmentType);
+    JsonObject->SetStringField("architecturalStyle", ArchitecturalStyle);
+    JsonObject->SetStringField("sceneTheme", SceneTheme);
+    JsonObject->SetNumberField("averageObjectScale", AverageObjectScale);
+    
+    // Add dominant materials
+    TArray<TSharedPtr<FJsonValue>> MaterialsArray;
+    for (const FString& Material : DominantMaterials)
+    {
+        MaterialsArray.Add(MakeShared<FJsonValueString>(Material));
+    }
+    JsonObject->SetArrayField("dominantMaterials", MaterialsArray);
+    
+    FString OutputString;
+    TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&OutputString);
+    FJsonSerializer::Serialize(JsonObject.ToSharedRef(), Writer);
+    
+    return OutputString;
+}
+
+FString FSceneGenieLighting::ToJson() const
+{
+    TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
+    
+    JsonObject->SetNumberField("timeOfDay", TimeOfDay);
+    
+    // Add light types
+    TArray<TSharedPtr<FJsonValue>> TypesArray;
+    for (const FString& Type : LightTypes)
+    {
+        TypesArray.Add(MakeShared<FJsonValueString>(Type));
+    }
+    JsonObject->SetArrayField("lightTypes", TypesArray);
+    
+    // Add light positions
+    TArray<TSharedPtr<FJsonValue>> PositionsArray;
+    for (const FVector& Pos : LightPositions)
+    {
+        TSharedPtr<FJsonObject> PosObj = MakeShared<FJsonObject>();
+        PosObj->SetNumberField("x", Pos.X);
+        PosObj->SetNumberField("y", Pos.Y);
+        PosObj->SetNumberField("z", Pos.Z);
+        PositionsArray.Add(MakeShared<FJsonValueObject>(PosObj));
+    }
+    JsonObject->SetArrayField("lightPositions", PositionsArray);
+    
+    // Add dominant light color
+    TSharedPtr<FJsonObject> ColorObj = MakeShared<FJsonObject>();
+    ColorObj->SetNumberField("r", DominantLightColor.R);
+    ColorObj->SetNumberField("g", DominantLightColor.G);
+    ColorObj->SetNumberField("b", DominantLightColor.B);
+    JsonObject->SetObjectField("dominantLightColor", ColorObj);
+    
+    JsonObject->SetNumberField("skyLightIntensity", SkyLightIntensity);
+    JsonObject->SetNumberField("fogDensity", FogDensity);
+    
+    // Add post-process effects
+    TArray<TSharedPtr<FJsonValue>> EffectsArray;
+    for (const FString& Effect : ActivePostProcessEffects)
+    {
+        EffectsArray.Add(MakeShared<FJsonValueString>(Effect));
+    }
+    JsonObject->SetArrayField("activePostProcessEffects", EffectsArray);
+    
+    FString OutputString;
+    TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&OutputString);
+    FJsonSerializer::Serialize(JsonObject.ToSharedRef(), Writer);
+    
+    return OutputString;
+}
+
+FString FSceneGeniePerformanceState::ToJson() const
+{
+    TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
+    
+    JsonObject->SetNumberField("currentPolyCount", CurrentPolyCount);
+    JsonObject->SetNumberField("currentDrawCalls", CurrentDrawCalls);
+    JsonObject->SetNumberField("currentTextureMemoryMB", CurrentTextureMemoryMB);
+    JsonObject->SetNumberField("targetPolyBudget", TargetPolyBudget);
+    JsonObject->SetNumberField("targetDrawCallBudget", TargetDrawCallBudget);
+    JsonObject->SetStringField("performanceTier", PerformanceTier);
+    
+    FString OutputString;
+    TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&OutputString);
+    FJsonSerializer::Serialize(JsonObject.ToSharedRef(), Writer);
+    
+    return OutputString;
+}
+
 // Implementation of FSceneGenieContext::ToJson
 FString FSceneGenieContext::ToJson() const
 {
@@ -116,6 +365,19 @@ FString FSceneGenieContext::ToJson() const
         JsonObject->SetArrayField("previouslyPlacedAssets", PlacedIds);
     }
     
+    // Add enhanced context data
+    JsonObject->SetStringField("composition", Composition.ToJson());
+    JsonObject->SetStringField("environment", Environment.ToJson());
+    JsonObject->SetStringField("lighting", Lighting.ToJson());
+    JsonObject->SetStringField("performance", Performance.ToJson());
+    
+    // Add viewport info
+    TSharedPtr<FJsonObject> ViewportInfo = MakeShared<FJsonObject>();
+    ViewportInfo->SetNumberField("fov", ViewportFOV);
+    ViewportInfo->SetNumberField("aspectRatio", ViewportAspectRatio);
+    ViewportInfo->SetNumberField("gridSnapSize", GridSnapSize);
+    JsonObject->SetObjectField("viewportInfo", ViewportInfo);
+    
     FString OutputString;
     TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&OutputString);
     FJsonSerializer::Serialize(JsonObject.ToSharedRef(), Writer);
@@ -139,12 +401,20 @@ FString ULLMService::GenerateSystemPrompt()
         TEXT("- path: Full asset path (use this for asset references)\n")
         TEXT("- assetType: Type of asset (StaticMesh, SkeletalMesh, Blueprint, etc.)\n")
         TEXT("- boxExtent: Bounding box size {x, y, z}\n")
+        TEXT("- visualProperties: {dominantColors, visualStyle, averageRoughness, averageMetallic, hasTransparency, hasEmissive, maxTextureResolution}\n")
+        TEXT("- semanticInfo: {usageContext (Indoor/Outdoor/Both), tags[], theme, humanScaleReference, relatedAssets[], usageHint}\n")
+        TEXT("- performanceMetrics: {vertexCount, triangleCount, drawCalls, textureMemoryKB, lodCount, lodTriangleCounts[]}\n")
         TEXT("- Additional type-specific properties (materials, bones, components, etc.)\n\n")
-        TEXT("CONTEXT DATA (when provided):\n")
+        TEXT("ENHANCED CONTEXT DATA:\n")
         TEXT("- viewportCamera: {position: {x,y,z}, direction: {x,y,z}, up: {x,y,z}}\n")
         TEXT("- selectedActor: {name, type, position: {x,y,z}, bounds: {min: {x,y,z}, max: {x,y,z}}}\n")
         TEXT("- landscape: {exists: bool, heightAtPoints: [{x,y,z}]} - use Z values for ground height\n")
         TEXT("- worldBounds: {min: {x,y,z}, max: {x,y,z}} - the playable area limits\n")
+        TEXT("- composition: {actorTypePositions, highDensityAreas[], focalPoints[], sceneCenterOfMass, totalActorCount}\n")
+        TEXT("- environment: {environmentType, architecturalStyle, sceneTheme, averageObjectScale, dominantMaterials[]}\n")
+        TEXT("- lighting: {timeOfDay, lightTypes[], lightPositions[], dominantLightColor, skyLightIntensity, fogDensity, activePostProcessEffects[]}\n")
+        TEXT("- performance: {currentPolyCount, currentDrawCalls, currentTextureMemoryMB, targetPolyBudget, targetDrawCallBudget, performanceTier}\n")
+        TEXT("- viewportInfo: {fov, aspectRatio, gridSnapSize}\n")
         TEXT("- previouslyPlacedAssets: [asset_ids] - IDs of assets placed in this session\n\n")
         TEXT("AVAILABLE ACTIONS:\n")
         TEXT("1. place_asset\n")
@@ -198,6 +468,17 @@ FString ULLMService::GenerateSystemPrompt()
         TEXT("6. Reference previouslyPlacedAssets for \"near\", \"around\", or \"next to\" placements\n")
         TEXT("7. Maintain realistic spacing - don't overlap objects unless requested\n")
         TEXT("8. Unreal uses centimeters: 100 units = 1 meter\n\n")
+        TEXT("SCENE UNDERSTANDING & COMPOSITION:\n")
+        TEXT("1. Use visualStyle and theme from assets to maintain visual consistency\n")
+        TEXT("2. Match new placements to the existing architecturalStyle and sceneTheme\n")
+        TEXT("3. Consider humanScaleReference when placing objects - ensure realistic proportions\n")
+        TEXT("4. Use performanceMetrics to choose appropriate LOD levels based on performanceTier\n")
+        TEXT("5. Avoid placing objects in highDensityAreas unless specifically requested\n")
+        TEXT("6. Consider lighting conditions: place emissive objects strategically in dark areas\n")
+        TEXT("7. Use usageContext to place assets appropriately (don't place outdoor items indoors)\n")
+        TEXT("8. Consider composition balance - distribute objects to maintain sceneCenterOfMass\n")
+        TEXT("9. Respect performance budgets - check currentPolyCount vs targetPolyBudget\n")
+        TEXT("10. Use relatedAssets to create coherent groupings\n\n")
         TEXT("OUTPUT REQUIREMENTS:\n")
         TEXT("- You MUST respond with ONLY a JSON array\n")
         TEXT("- NO text before the JSON\n")

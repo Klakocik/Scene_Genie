@@ -36,6 +36,21 @@
 #include "EngineUtils.h"
 #include "Misc/Paths.h"
 #include "SceneGenieActionExecutor.h"
+#include "Engine/Light.h"
+#include "Components/LightComponent.h"
+#include "Engine/DirectionalLight.h"
+#include "Engine/PointLight.h"
+#include "Engine/SpotLight.h"
+#include "Engine/SkyLight.h"
+#include "Engine/ExponentialHeightFog.h"
+#include "Engine/PostProcessVolume.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInstance.h"
+#include "Engine/StaticMeshActor.h"
+#include "Components/PrimitiveComponent.h"
+#include "RenderResource.h"
+#include "Statistics/Stats.h"
+#include "StaticMeshResources.h"
 
 #define LOCTEXT_NAMESPACE "FScene_GenieModule"
 
@@ -198,6 +213,9 @@ FReply SSceneGeniePanel::OnDrop(const FGeometry& MyGeometry, const FDragDropEven
 			
 			if (ProcessedAssetData.IsValid())
 			{
+				// Analyze enhanced properties
+				AnalyzeAssetProperties(ProcessedAssetData);
+				
 				DroppedAssets.Add(ProcessedAssetData);
 				FString AssetTypeString = UEnum::GetValueAsString(ProcessedAssetData->AssetType);
 				UE_LOG(LogTemp, Log, TEXT("Processed asset: %s, Type: %s"), 
@@ -1209,7 +1227,580 @@ FSceneGenieContext SSceneGeniePanel::GatherSceneContext() const
 	// Add previously placed asset IDs
 	Context.PlacedAssetIds = PlacedAssetIds;
 	
+	// Get the world for enhanced context gathering
+	if (UWorld* World = GEditor->GetEditorWorldContext().World())
+	{
+		// Gather enhanced context data
+		Context.Composition = GatherSceneComposition(World);
+		Context.Environment = GatherEnvironmentInfo(World);
+		Context.Lighting = GatherLightingInfo(World);
+		Context.Performance = GatherPerformanceState(World);
+	}
+	
+	// Get viewport information
+	if (ViewportClient)
+	{
+		Context.ViewportFOV = ViewportClient->ViewFOV;
+		Context.ViewportAspectRatio = ViewportClient->AspectRatio;
+		
+		// Get grid snap size
+		Context.GridSnapSize = GEditor->GetGridSize();
+	}
+	
 	return Context;
+}
+
+FSceneGenieComposition SSceneGeniePanel::GatherSceneComposition(UWorld* World) const
+{
+	FSceneGenieComposition Composition;
+	
+	if (!World) return Composition;
+	
+	// Gather actors by type
+	TMap<FString, TArray<AActor*>> ActorsByType;
+	FVector TotalPosition = FVector::ZeroVector;
+	int32 ActorCount = 0;
+	
+	for (TActorIterator<AActor> ActorIt(World); ActorIt; ++ActorIt)
+	{
+		AActor* Actor = *ActorIt;
+		if (Actor && !Actor->IsHiddenEd() && Actor->IsEditable())
+		{
+			FString ActorType = Actor->GetClass()->GetName();
+			ActorsByType.FindOrAdd(ActorType).Add(Actor);
+			
+			FVector ActorLocation = Actor->GetActorLocation();
+			TotalPosition += ActorLocation;
+			ActorCount++;
+		}
+	}
+	
+	// Convert to position arrays
+	for (const auto& Pair : ActorsByType)
+	{
+		TArray<FVector> Positions;
+		for (AActor* Actor : Pair.Value)
+		{
+			Positions.Add(Actor->GetActorLocation());
+		}
+		Composition.ActorTypePositions.Add(Pair.Key, Positions);
+	}
+	
+	// Calculate center of mass
+	if (ActorCount > 0)
+	{
+		Composition.SceneCenterOfMass = TotalPosition / ActorCount;
+		Composition.TotalActorCount = ActorCount;
+	}
+	
+	// Identify high density areas (simplified grid-based approach)
+	const float GridSize = 5000.0f; // 50 meters
+	TMap<FIntPoint, int32> DensityGrid;
+	
+	for (const auto& TypePair : ActorsByType)
+	{
+		for (AActor* Actor : TypePair.Value)
+		{
+			FVector Location = Actor->GetActorLocation();
+			FIntPoint GridCell(
+				FMath::FloorToInt(Location.X / GridSize),
+				FMath::FloorToInt(Location.Y / GridSize)
+			);
+			DensityGrid.FindOrAdd(GridCell)++;
+		}
+	}
+	
+	// Find high density cells (more than 5 actors per cell)
+	for (const auto& GridPair : DensityGrid)
+	{
+		if (GridPair.Value > 5)
+		{
+			FVector CellCenter(
+				GridPair.Key.X * GridSize + GridSize * 0.5f,
+				GridPair.Key.Y * GridSize + GridSize * 0.5f,
+				0.0f
+			);
+			Composition.HighDensityAreas.Add(CellCenter);
+		}
+	}
+	
+	return Composition;
+}
+
+FSceneGenieEnvironment SSceneGeniePanel::GatherEnvironmentInfo(UWorld* World) const
+{
+	FSceneGenieEnvironment Environment;
+	
+	if (!World) return Environment;
+	
+	// Analyze scene to determine environment type
+	bool bHasLandscape = false;
+	bool bHasSkylight = false;
+	bool bHasEnclosedSpace = false;
+	int32 IndoorIndicators = 0;
+	int32 OutdoorIndicators = 0;
+	
+	// Check for landscape
+	for (TActorIterator<ALandscape> It(World); It; ++It)
+	{
+		bHasLandscape = true;
+		OutdoorIndicators += 3;
+		break;
+	}
+	
+	// Check for skylight
+	for (TActorIterator<ASkyLight> It(World); It; ++It)
+	{
+		bHasSkylight = true;
+		OutdoorIndicators += 2;
+		break;
+	}
+	
+	// Check for directional light (sun)
+	for (TActorIterator<ADirectionalLight> It(World); It; ++It)
+	{
+		OutdoorIndicators++;
+		break;
+	}
+	
+	// Analyze architectural elements
+	TArray<FString> MaterialNames;
+	TArray<float> ObjectScales;
+	
+	for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
+	{
+		AStaticMeshActor* MeshActor = *It;
+		if (MeshActor && MeshActor->GetStaticMeshComponent())
+		{
+			// Get scale
+			FVector Scale = MeshActor->GetActorScale3D();
+			float AvgScale = (Scale.X + Scale.Y + Scale.Z) / 3.0f;
+			ObjectScales.Add(AvgScale);
+			
+			// Check materials
+			if (UStaticMesh* Mesh = MeshActor->GetStaticMeshComponent()->GetStaticMesh())
+			{
+				for (const FStaticMaterial& Material : Mesh->GetStaticMaterials())
+				{
+					if (Material.MaterialInterface)
+					{
+						FString MaterialName = Material.MaterialInterface->GetName();
+						MaterialNames.Add(MaterialName);
+						
+						// Simple heuristics for indoor/outdoor
+						if (MaterialName.Contains(TEXT("Floor")) || MaterialName.Contains(TEXT("Ceiling")) || 
+							MaterialName.Contains(TEXT("Wall")) || MaterialName.Contains(TEXT("Interior")))
+						{
+							IndoorIndicators++;
+						}
+						else if (MaterialName.Contains(TEXT("Grass")) || MaterialName.Contains(TEXT("Rock")) || 
+								 MaterialName.Contains(TEXT("Tree")) || MaterialName.Contains(TEXT("Sky")))
+						{
+							OutdoorIndicators++;
+						}
+					}
+				}
+			}
+		}
+	}
+	
+	// Determine environment type
+	if (IndoorIndicators > OutdoorIndicators * 2)
+	{
+		Environment.EnvironmentType = TEXT("Indoor");
+	}
+	else if (OutdoorIndicators > IndoorIndicators * 2)
+	{
+		Environment.EnvironmentType = TEXT("Outdoor");
+	}
+	else if (IndoorIndicators > 0 && OutdoorIndicators > 0)
+	{
+		Environment.EnvironmentType = TEXT("Mixed");
+	}
+	
+	// Calculate average object scale
+	if (ObjectScales.Num() > 0)
+	{
+		float TotalScale = 0.0f;
+		for (float Scale : ObjectScales)
+		{
+			TotalScale += Scale;
+		}
+		Environment.AverageObjectScale = TotalScale / ObjectScales.Num();
+	}
+	
+	// Determine architectural style based on materials and meshes
+	// This is simplified - in a real implementation you'd want more sophisticated analysis
+	if (MaterialNames.Num() > 0)
+	{
+		int32 ModernCount = 0;
+		int32 MedievalCount = 0;
+		int32 SciFiCount = 0;
+		
+		for (const FString& MatName : MaterialNames)
+		{
+			if (MatName.Contains(TEXT("Concrete")) || MatName.Contains(TEXT("Glass")) || 
+				MatName.Contains(TEXT("Metal")) || MatName.Contains(TEXT("Modern")))
+			{
+				ModernCount++;
+			}
+			else if (MatName.Contains(TEXT("Stone")) || MatName.Contains(TEXT("Wood")) || 
+					 MatName.Contains(TEXT("Medieval")) || MatName.Contains(TEXT("Castle")))
+			{
+				MedievalCount++;
+			}
+			else if (MatName.Contains(TEXT("Tech")) || MatName.Contains(TEXT("Sci")) || 
+					 MatName.Contains(TEXT("Neon")) || MatName.Contains(TEXT("Emissive")))
+			{
+				SciFiCount++;
+			}
+		}
+		
+		if (ModernCount > MedievalCount && ModernCount > SciFiCount)
+		{
+			Environment.ArchitecturalStyle = TEXT("Modern");
+		}
+		else if (MedievalCount > ModernCount && MedievalCount > SciFiCount)
+		{
+			Environment.ArchitecturalStyle = TEXT("Medieval");
+		}
+		else if (SciFiCount > 0)
+		{
+			Environment.ArchitecturalStyle = TEXT("SciFi");
+		}
+	}
+	
+	// Get dominant materials (top 5 most common)
+	TMap<FString, int32> MaterialFrequency;
+	for (const FString& Mat : MaterialNames)
+	{
+		MaterialFrequency.FindOrAdd(Mat)++;
+	}
+	
+	MaterialFrequency.ValueSort([](int32 A, int32 B) { return A > B; });
+	
+	int32 Count = 0;
+	for (const auto& Pair : MaterialFrequency)
+	{
+		Environment.DominantMaterials.Add(Pair.Key);
+		if (++Count >= 5) break;
+	}
+	
+	return Environment;
+}
+
+FSceneGenieLighting SSceneGeniePanel::GatherLightingInfo(UWorld* World) const
+{
+	FSceneGenieLighting Lighting;
+	
+	if (!World) return Lighting;
+	
+	// Gather light sources
+	for (TActorIterator<ALight> It(World); It; ++It)
+	{
+		ALight* Light = *It;
+		if (Light && Light->GetLightComponent())
+		{
+			FVector Position = Light->GetActorLocation();
+			Lighting.LightPositions.Add(Position);
+			
+			// Determine light type
+			if (Cast<ADirectionalLight>(Light))
+			{
+				Lighting.LightTypes.Add(TEXT("Directional"));
+				
+				// Estimate time of day from sun angle
+				FRotator Rotation = Light->GetActorRotation();
+				float Pitch = Rotation.Pitch;
+				// Simple mapping: -90 (sunrise) to 0 (noon) to 90 (sunset)
+				Lighting.TimeOfDay = FMath::GetMappedRangeValueClamped(
+					FVector2D(-90.0f, 90.0f),
+					FVector2D(6.0f, 18.0f),
+					Pitch
+				);
+			}
+			else if (Cast<APointLight>(Light))
+			{
+				Lighting.LightTypes.Add(TEXT("Point"));
+			}
+			else if (Cast<ASpotLight>(Light))
+			{
+				Lighting.LightTypes.Add(TEXT("Spot"));
+			}
+			
+			// Get light color
+			ULightComponent* LightComp = Light->GetLightComponent();
+			FLinearColor LightColor = LightComp->GetLightColor();
+			
+			// Update dominant light color (weighted average)
+			static int32 LightCount = 0;
+			if (LightCount == 0)
+			{
+				Lighting.DominantLightColor = LightColor;
+			}
+			else
+			{
+				Lighting.DominantLightColor = (Lighting.DominantLightColor * LightCount + LightColor) / (LightCount + 1);
+			}
+			LightCount++;
+		}
+	}
+	
+	// Check for skylight
+	for (TActorIterator<ASkyLight> It(World); It; ++It)
+	{
+		ASkyLight* SkyLight = *It;
+		if (SkyLight && SkyLight->GetLightComponent())
+		{
+			Lighting.LightTypes.Add(TEXT("Sky"));
+			Lighting.SkyLightIntensity = SkyLight->GetLightComponent()->Intensity;
+		}
+	}
+	
+	// Check for fog
+	for (TActorIterator<AExponentialHeightFog> It(World); It; ++It)
+	{
+		AExponentialHeightFog* Fog = *It;
+		if (Fog && Fog->GetComponent())
+		{
+			Lighting.FogDensity = Fog->GetComponent()->FogDensity;
+		}
+	}
+	
+	// Check for post-process effects
+	for (TActorIterator<APostProcessVolume> It(World); It; ++It)
+	{
+		APostProcessVolume* PPVolume = *It;
+		if (PPVolume && PPVolume->bEnabled)
+		{
+			// Check which effects are enabled
+			const FPostProcessSettings& Settings = PPVolume->Settings;
+			
+			if (Settings.bOverride_BloomIntensity && Settings.BloomIntensity > 0)
+			{
+				Lighting.ActivePostProcessEffects.Add(TEXT("Bloom"));
+			}
+			if (Settings.bOverride_AutoExposureMethod)
+			{
+				Lighting.ActivePostProcessEffects.Add(TEXT("AutoExposure"));
+			}
+			if (Settings.bOverride_AmbientOcclusionIntensity && Settings.AmbientOcclusionIntensity > 0)
+			{
+				Lighting.ActivePostProcessEffects.Add(TEXT("AmbientOcclusion"));
+			}
+			if (Settings.bOverride_MotionBlurAmount && Settings.MotionBlurAmount > 0)
+			{
+				Lighting.ActivePostProcessEffects.Add(TEXT("MotionBlur"));
+			}
+		}
+	}
+	
+	return Lighting;
+}
+
+FSceneGeniePerformanceState SSceneGeniePanel::GatherPerformanceState(UWorld* World) const
+{
+	FSceneGeniePerformanceState Performance;
+	
+	if (!World) return Performance;
+	
+	// Gather performance metrics from all actors
+	int32 TotalTriangles = 0;
+	int32 TotalDrawCalls = 0;
+	float TotalTextureMemory = 0.0f;
+	
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		AActor* Actor = *It;
+		if (!Actor || Actor->IsHiddenEd() || !Actor->IsEditable()) continue;
+		
+		// Get all primitive components
+		TArray<UPrimitiveComponent*> PrimitiveComponents;
+		Actor->GetComponents<UPrimitiveComponent>(PrimitiveComponents);
+		
+		for (UPrimitiveComponent* PrimComp : PrimitiveComponents)
+		{
+			if (!PrimComp || !PrimComp->IsVisible()) continue;
+			
+			// Get triangle count
+			if (UStaticMeshComponent* StaticMeshComp = Cast<UStaticMeshComponent>(PrimComp))
+			{
+				if (UStaticMesh* StaticMesh = StaticMeshComp->GetStaticMesh())
+				{
+					if (StaticMesh->GetRenderData() && StaticMesh->GetRenderData()->LODResources.Num() > 0)
+					{
+						// Use LOD 0 for highest detail count
+						const FStaticMeshLODResources& LODResource = StaticMesh->GetRenderData()->LODResources[0];
+						TotalTriangles += LODResource.GetNumTriangles();
+						
+						// Estimate draw calls (one per material)
+						TotalDrawCalls += StaticMesh->GetStaticMaterials().Num();
+					}
+				}
+			}
+			
+			// Estimate texture memory (simplified)
+			TArray<UMaterialInterface*> Materials = PrimComp->GetMaterials();
+			for (UMaterialInterface* Material : Materials)
+			{
+				if (Material)
+				{
+					// This is a rough estimate - real texture memory calculation is complex
+					TotalTextureMemory += 4.0f; // Assume 4MB per material as baseline
+				}
+			}
+		}
+	}
+	
+	Performance.CurrentPolyCount = TotalTriangles;
+	Performance.CurrentDrawCalls = TotalDrawCalls;
+	Performance.CurrentTextureMemoryMB = TotalTextureMemory;
+	
+	// Set performance tier based on current metrics
+	if (TotalTriangles < 500000 && TotalDrawCalls < 1000)
+	{
+		Performance.PerformanceTier = TEXT("Low");
+		Performance.TargetPolyBudget = 500000;
+		Performance.TargetDrawCallBudget = 1000;
+	}
+	else if (TotalTriangles < 1000000 && TotalDrawCalls < 3000)
+	{
+		Performance.PerformanceTier = TEXT("Medium");
+		Performance.TargetPolyBudget = 1000000;
+		Performance.TargetDrawCallBudget = 3000;
+	}
+	else if (TotalTriangles < 3000000 && TotalDrawCalls < 5000)
+	{
+		Performance.PerformanceTier = TEXT("High");
+		Performance.TargetPolyBudget = 3000000;
+		Performance.TargetDrawCallBudget = 5000;
+	}
+	else
+	{
+		Performance.PerformanceTier = TEXT("Ultra");
+		Performance.TargetPolyBudget = 5000000;
+		Performance.TargetDrawCallBudget = 10000;
+	}
+	
+	return Performance;
+}
+
+void SSceneGeniePanel::AnalyzeAssetProperties(TSharedPtr<FSceneGenieAssetData> AssetData) const
+{
+	if (!AssetData.IsValid()) return;
+	
+	// Analyze based on asset type and name
+	const FString& AssetName = AssetData->AssetName;
+	const FString& AssetPath = AssetData->AssetPath;
+	
+	// Semantic analysis based on naming conventions
+	FSceneGenieSemanticInfo& Semantic = AssetData->SemanticInfo;
+	
+	// Determine usage context
+	if (AssetName.Contains(TEXT("Interior")) || AssetName.Contains(TEXT("Indoor")) || 
+		AssetName.Contains(TEXT("Room")) || AssetName.Contains(TEXT("Furniture")))
+	{
+		Semantic.UsageContext = ESceneGenieUsageContext::Indoor;
+	}
+	else if (AssetName.Contains(TEXT("Outdoor")) || AssetName.Contains(TEXT("Exterior")) || 
+			 AssetName.Contains(TEXT("Tree")) || AssetName.Contains(TEXT("Rock")))
+	{
+		Semantic.UsageContext = ESceneGenieUsageContext::Outdoor;
+	}
+	else if (AssetName.Contains(TEXT("Prop")) || AssetName.Contains(TEXT("Decoration")))
+	{
+		Semantic.UsageContext = ESceneGenieUsageContext::Prop;
+	}
+	else if (AssetName.Contains(TEXT("Building")) || AssetName.Contains(TEXT("Wall")) || 
+			 AssetName.Contains(TEXT("Floor")) || AssetName.Contains(TEXT("Ceiling")))
+	{
+		Semantic.UsageContext = ESceneGenieUsageContext::Architectural;
+	}
+	
+	// Add tags based on asset name analysis
+	TArray<FString> Keywords = {
+		TEXT("Modern"), TEXT("Medieval"), TEXT("SciFi"), TEXT("Fantasy"),
+		TEXT("Wood"), TEXT("Metal"), TEXT("Stone"), TEXT("Glass"),
+		TEXT("Large"), TEXT("Small"), TEXT("Damaged"), TEXT("Clean")
+	};
+	
+	for (const FString& Keyword : Keywords)
+	{
+		if (AssetName.Contains(Keyword))
+		{
+			Semantic.Tags.Add(Keyword);
+		}
+	}
+	
+	// Determine theme
+	if (AssetName.Contains(TEXT("Modern")) || AssetName.Contains(TEXT("Contemporary")))
+	{
+		Semantic.Theme = TEXT("Modern");
+	}
+	else if (AssetName.Contains(TEXT("Medieval")) || AssetName.Contains(TEXT("Castle")) || 
+			 AssetName.Contains(TEXT("Ancient")))
+	{
+		Semantic.Theme = TEXT("Medieval");
+	}
+	else if (AssetName.Contains(TEXT("SciFi")) || AssetName.Contains(TEXT("Tech")) || 
+			 AssetName.Contains(TEXT("Future")))
+	{
+		Semantic.Theme = TEXT("SciFi");
+	}
+	
+	// Calculate human scale reference
+	float AvgDimension = (AssetData->BoxExtent.X + AssetData->BoxExtent.Y + AssetData->BoxExtent.Z) / 3.0f;
+	Semantic.HumanScaleReference = AvgDimension / 90.0f; // Average human half-height is ~90cm
+	
+	// Visual style analysis
+	FSceneGenieVisualProperties& Visual = AssetData->VisualProperties;
+	
+	// Determine visual style based on various factors
+	if (AssetPath.Contains(TEXT("Realistic")) || AssetName.Contains(TEXT("Photorealistic")))
+	{
+		Visual.VisualStyle = ESceneGenieVisualStyle::Realistic;
+	}
+	else if (AssetPath.Contains(TEXT("Stylized")) || AssetName.Contains(TEXT("Cartoon")))
+	{
+		Visual.VisualStyle = ESceneGenieVisualStyle::Stylized;
+	}
+	else if (AssetPath.Contains(TEXT("LowPoly")) || AssetName.Contains(TEXT("Simple")))
+	{
+		Visual.VisualStyle = ESceneGenieVisualStyle::LowPoly;
+	}
+	
+	// Set performance metrics based on asset type
+	FSceneGeniePerformanceMetrics& PerfMetrics = AssetData->PerformanceMetrics;
+	
+	// These would be properly calculated from actual mesh data in ProcessAsset
+	// For now, we'll estimate based on type
+	if (AssetData->AssetType == ESceneGenieAssetType::StaticMesh)
+	{
+		if (FSceneGenieStaticMeshData* MeshData = static_cast<FSceneGenieStaticMeshData*>(AssetData.Get()))
+		{
+			PerfMetrics.TriangleCount = MeshData->NumTriangles;
+			PerfMetrics.LODCount = MeshData->NumLODs;
+			
+			// Estimate other metrics
+			PerfMetrics.VertexCount = PerfMetrics.TriangleCount * 3 / 2; // Rough estimate
+			PerfMetrics.DrawCalls = MeshData->MaterialSlots.Num();
+		}
+	}
+	
+	// Generate usage hint
+	FString UsageHint = FString::Printf(
+		TEXT("Best used for %s environments. Scale: %.1fx human size."),
+		Semantic.UsageContext == ESceneGenieUsageContext::Indoor ? TEXT("indoor") : TEXT("outdoor"),
+		Semantic.HumanScaleReference
+	);
+	
+	if (Semantic.Tags.Num() > 0)
+	{
+		UsageHint += TEXT(" Tags: ");
+		UsageHint += FString::Join(Semantic.Tags, TEXT(", "));
+	}
+	
+	Semantic.UsageHint = UsageHint;
 }
 
 #undef LOCTEXT_NAMESPACE
