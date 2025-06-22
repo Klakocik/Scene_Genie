@@ -29,6 +29,7 @@
 #include "LevelEditorViewport.h"
 #include "EditorViewportClient.h"
 #include "Engine/Selection.h"
+#include "Editor/UnrealEdEngine.h"
 #include "GameFramework/Actor.h"
 #include "Landscape.h"
 #include "LandscapeComponent.h"
@@ -38,19 +39,35 @@
 #include "SceneGenieActionExecutor.h"
 #include "Engine/Light.h"
 #include "Components/LightComponent.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/PointLight.h"
 #include "Engine/SpotLight.h"
 #include "Engine/SkyLight.h"
+#include "Components/SkyLightComponent.h"
 #include "Engine/ExponentialHeightFog.h"
+#include "Components/ExponentialHeightFogComponent.h"
 #include "Engine/PostProcessVolume.h"
+#include "Engine/Scene.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstance.h"
 #include "Engine/StaticMeshActor.h"
+#include "Components/StaticMeshComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "RenderResource.h"
-#include "Statistics/Stats.h"
+#include "Stats/Stats.h"
 #include "StaticMeshResources.h"
+#include "UnrealClient.h"
+#include "Engine/GameViewportClient.h"
+#include "IImageWrapper.h"
+#include "IImageWrapperModule.h"
+#include "Modules/ModuleManager.h"
+#include "CanvasTypes.h"
+#include "Engine/Canvas.h"
+#include "CanvasItem.h"
+#include "Slate/SceneViewport.h"
 
 #define LOCTEXT_NAMESPACE "FScene_GenieModule"
 
@@ -1120,10 +1137,10 @@ FSceneGenieContext SSceneGeniePanel::GatherSceneContext() const
 	FSceneGenieContext Context;
 	
 	// Get the active viewport
+	FLevelEditorViewportClient* ViewportClient = nullptr;
 	if (GEditor)
 	{
 		// Get the active level viewport
-		FLevelEditorViewportClient* ViewportClient = nullptr;
 		for (FLevelEditorViewportClient* Client : GEditor->GetLevelViewportClients())
 		{
 			if (Client && Client->Viewport && Client->Viewport->HasFocus())
@@ -1145,6 +1162,16 @@ FSceneGenieContext SSceneGeniePanel::GatherSceneContext() const
 			Context.CameraPosition = ViewportClient->GetViewLocation();
 			Context.CameraDirection = ViewportClient->GetViewRotation().Vector();
 			Context.CameraUp = ViewportClient->GetViewRotation().RotateVector(FVector::UpVector);
+			
+			// Capture viewport screenshot
+			Context.ViewportScreenshotBase64 = CaptureViewportScreenshot(ViewportClient, Context.VisibleSelectedActors, Context.SelectedActorScreenPositions);
+			
+			// Log if screenshot was captured
+			if (!Context.ViewportScreenshotBase64.IsEmpty())
+			{
+				UE_LOG(LogTemp, Log, TEXT("Successfully captured viewport screenshot (512x512)"));
+				UE_LOG(LogTemp, Log, TEXT("Visible selected actors: %d"), Context.VisibleSelectedActors.Num());
+			}
 		}
 		
 		// Get selected actor information
@@ -1278,12 +1305,12 @@ FSceneGenieComposition SSceneGeniePanel::GatherSceneComposition(UWorld* World) c
 	// Convert to position arrays
 	for (const auto& Pair : ActorsByType)
 	{
-		TArray<FVector> Positions;
+		FSceneGenieVectorArray VectorArray;
 		for (AActor* Actor : Pair.Value)
 		{
-			Positions.Add(Actor->GetActorLocation());
+			VectorArray.Positions.Add(Actor->GetActorLocation());
 		}
-		Composition.ActorTypePositions.Add(Pair.Key, Positions);
+		Composition.ActorTypePositions.Add(Pair.Key, VectorArray);
 	}
 	
 	// Calculate center of mass
@@ -1550,10 +1577,13 @@ FSceneGenieLighting SSceneGeniePanel::GatherLightingInfo(UWorld* World) const
 	for (TActorIterator<ASkyLight> It(World); It; ++It)
 	{
 		ASkyLight* SkyLight = *It;
-		if (SkyLight && SkyLight->GetLightComponent())
+		if (SkyLight)
 		{
-			Lighting.LightTypes.Add(TEXT("Sky"));
-			Lighting.SkyLightIntensity = SkyLight->GetLightComponent()->Intensity;
+			if (USkyLightComponent* SkyLightComp = SkyLight->GetLightComponent())
+			{
+				Lighting.LightTypes.Add(TEXT("Sky"));
+				Lighting.SkyLightIntensity = SkyLightComp->Intensity;
+			}
 		}
 	}
 	
@@ -1561,9 +1591,12 @@ FSceneGenieLighting SSceneGeniePanel::GatherLightingInfo(UWorld* World) const
 	for (TActorIterator<AExponentialHeightFog> It(World); It; ++It)
 	{
 		AExponentialHeightFog* Fog = *It;
-		if (Fog && Fog->GetComponent())
+		if (Fog)
 		{
-			Lighting.FogDensity = Fog->GetComponent()->FogDensity;
+			if (UExponentialHeightFogComponent* FogComp = Fog->GetComponent())
+			{
+				Lighting.FogDensity = FogComp->FogDensity;
+			}
 		}
 	}
 	
@@ -1640,7 +1673,8 @@ FSceneGeniePerformanceState SSceneGeniePanel::GatherPerformanceState(UWorld* Wor
 			}
 			
 			// Estimate texture memory (simplified)
-			TArray<UMaterialInterface*> Materials = PrimComp->GetMaterials();
+			TArray<UMaterialInterface*> Materials;
+			PrimComp->GetUsedMaterials(Materials);
 			for (UMaterialInterface* Material : Materials)
 			{
 				if (Material)
@@ -1801,6 +1835,140 @@ void SSceneGeniePanel::AnalyzeAssetProperties(TSharedPtr<FSceneGenieAssetData> A
 	}
 	
 	Semantic.UsageHint = UsageHint;
+}
+
+bool SSceneGeniePanel::IsActorVisibleInViewport(AActor* Actor, FLevelEditorViewportClient* ViewportClient) const
+{
+	if (!Actor || !ViewportClient) return false;
+
+	// Get actor bounds
+	FBox ActorBounds = Actor->GetComponentsBoundingBox();
+	if (!ActorBounds.IsValid) return false;
+
+	// Get viewport view matrix
+	FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(
+		ViewportClient->Viewport,
+		ViewportClient->GetScene(),
+		ViewportClient->EngineShowFlags)
+		.SetRealtimeUpdate(ViewportClient->IsRealtime()));
+
+	FSceneView* View = ViewportClient->CalcSceneView(&ViewFamily);
+	if (!View) return false;
+
+	// Check if bounds are in view frustum
+	bool bIsVisible = View->ViewFrustum.IntersectBox(ActorBounds.GetCenter(), ActorBounds.GetExtent());
+
+	// Additional check: is actor behind camera?
+	FVector CameraLocation = ViewportClient->GetViewLocation();
+	FVector CameraDirection = ViewportClient->GetViewRotation().Vector();
+	FVector ToActor = ActorBounds.GetCenter() - CameraLocation;
+	
+	if (FVector::DotProduct(ToActor.GetSafeNormal(), CameraDirection) < 0.0f)
+	{
+		bIsVisible = false;
+	}
+
+	return bIsVisible;
+}
+
+FString SSceneGeniePanel::CaptureViewportScreenshot(FLevelEditorViewportClient* ViewportClient, TArray<FString>& OutVisibleSelectedActors, TMap<FString, FVector2D>& OutScreenPositions) const
+{
+	if (!ViewportClient || !ViewportClient->Viewport) return TEXT("");
+
+	// Get viewport size
+	FIntPoint ViewportSize = ViewportClient->Viewport->GetSizeXY();
+	if (ViewportSize.X <= 0 || ViewportSize.Y <= 0) return TEXT("");
+
+	// Read the viewport pixels
+	TArray<FColor> Bitmap;
+	if (!ViewportClient->Viewport->ReadPixels(Bitmap, FReadSurfaceDataFlags(), FIntRect(0, 0, ViewportSize.X, ViewportSize.Y)))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Failed to read viewport pixels"));
+		return TEXT("");
+	}
+
+	// Create a 512x512 resized version
+	const int32 TargetSize = 512;
+	TArray<FColor> ResizedBitmap;
+	ResizedBitmap.SetNum(TargetSize * TargetSize);
+
+	// Simple bilinear resize
+	float XScale = (float)ViewportSize.X / TargetSize;
+	float YScale = (float)ViewportSize.Y / TargetSize;
+
+	for (int32 Y = 0; Y < TargetSize; Y++)
+	{
+		for (int32 X = 0; X < TargetSize; X++)
+		{
+			// Find source pixel
+			int32 SrcX = FMath::Clamp((int32)(X * XScale), 0, ViewportSize.X - 1);
+			int32 SrcY = FMath::Clamp((int32)(Y * YScale), 0, ViewportSize.Y - 1);
+			
+			ResizedBitmap[Y * TargetSize + X] = Bitmap[SrcY * ViewportSize.X + SrcX];
+		}
+	}
+
+	// Check selected actors visibility and calculate screen positions
+	if (GEditor)
+	{
+		USelection* Selection = GEditor->GetSelectedActors();
+		if (Selection)
+		{
+			for (FSelectionIterator It(*Selection); It; ++It)
+			{
+				AActor* Actor = Cast<AActor>(*It);
+				if (Actor && IsActorVisibleInViewport(Actor, ViewportClient))
+				{
+					FString ActorName = Actor->GetActorLabel();
+					OutVisibleSelectedActors.Add(ActorName);
+
+					// Calculate screen position
+					FVector ActorLocation = Actor->GetActorLocation();
+					FVector2D ScreenPos;
+					
+					FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(
+						ViewportClient->Viewport,
+						ViewportClient->GetScene(),
+						ViewportClient->EngineShowFlags)
+						.SetRealtimeUpdate(ViewportClient->IsRealtime()));
+
+					FSceneView* View = ViewportClient->CalcSceneView(&ViewFamily);
+					if (View && View->ScreenToPixel(View->WorldToScreen(ActorLocation), ScreenPos))
+					{
+						// Normalize to 0-1 range for 512x512 image
+						ScreenPos.X = ScreenPos.X / ViewportSize.X;
+						ScreenPos.Y = ScreenPos.Y / ViewportSize.Y;
+						OutScreenPositions.Add(ActorName, ScreenPos);
+					}
+				}
+			}
+		}
+	}
+
+	// Convert to PNG
+	IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>(FName("ImageWrapper"));
+	TSharedPtr<IImageWrapper> ImageWrapper = ImageWrapperModule.CreateImageWrapper(EImageFormat::PNG);
+	
+	if (!ImageWrapper.IsValid())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Failed to create image wrapper"));
+		return TEXT("");
+	}
+
+	// Set the raw data
+	ImageWrapper->SetRaw(ResizedBitmap.GetData(), ResizedBitmap.Num() * sizeof(FColor), TargetSize, TargetSize, ERGBFormat::BGRA, 8);
+	
+	// Compress to PNG
+	const TArray64<uint8>& CompressedData = ImageWrapper->GetCompressed();
+	
+	// Convert to base64
+	// FBase64::Encode expects TArray<uint8>, not TArray64<uint8>, so we need to convert
+	TArray<uint8> CompressedDataArray;
+	CompressedDataArray.SetNum(CompressedData.Num());
+	FMemory::Memcpy(CompressedDataArray.GetData(), CompressedData.GetData(), CompressedData.Num());
+	FString Base64String = FBase64::Encode(CompressedDataArray);
+	
+	return Base64String;
 }
 
 #undef LOCTEXT_NAMESPACE

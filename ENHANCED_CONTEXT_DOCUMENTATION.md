@@ -2,7 +2,28 @@
 
 ## Overview
 
-The Scene_Genie plugin has been enhanced to provide LLM models with comprehensive scene and asset information, enabling better understanding of the environment and more contextual asset placement decisions.
+The Scene_Genie plugin has been enhanced to provide LLM models with comprehensive scene and asset information, enabling better understanding of the environment and more contextual asset placement decisions. The plugin now supports vision-capable LLMs with viewport screenshot integration.
+
+## Vision-Enhanced LLM Integration
+
+### Viewport Capture System
+- **Automatic Screenshot**: Captures current viewport at 512x512 resolution
+- **Base64 Encoding**: Converts image to base64 for API transmission
+- **Selected Actor Tracking**: Identifies which selected actors are visible in viewport
+- **Screen Position Mapping**: Records normalized screen positions (0-1) of visible actors
+
+### Supported Vision Models
+- **Claude 3.5 Sonnet (Vision)**: Anthropic's multimodal model
+- **GPT-4 Vision**: OpenAI's vision-capable model
+- **GPT-4o**: OpenAI's latest multimodal model
+- **Gemini 2.0 Flash**: Google's fast vision model
+
+### Viewport Context Benefits
+1. **Visual Scene Understanding**: LLM can see actual composition, lighting, and style
+2. **Spatial Relationships**: Direct visual assessment of object placement
+3. **Style Matching**: Visual consistency with existing scene elements
+4. **Depth Perception**: Understanding of foreground/background relationships
+5. **Selected Actor Context**: Knows which actors user is focusing on
 
 ## Enhanced Asset Information
 
@@ -97,6 +118,33 @@ When sending to LLM:
 3. **Performance Awareness**: Respects performance budgets
 4. **Contextual Intelligence**: Places indoor/outdoor assets appropriately
 5. **Scale Accuracy**: Uses human scale reference for realistic sizing
+6. **Visual Scene Analysis**: Direct viewport understanding for better composition
+
+## Viewport Capture Implementation
+
+### Technical Details
+1. **Capture Process**:
+   - Reads pixels from active viewport using `ReadPixels`
+   - Resizes to 512x512 using bilinear sampling
+   - Converts to PNG format
+   - Encodes as base64 string
+
+2. **Actor Visibility Check**:
+   - Uses viewport frustum culling
+   - Checks if actor bounds intersect view frustum
+   - Filters actors behind camera
+   - Maps world positions to screen coordinates
+
+3. **API Integration**:
+   - Different formats for each provider:
+     - Anthropic: `content` array with image type
+     - OpenAI: `content` array with `image_url` type
+     - Google: `parts` array with `inline_data`
+
+4. **Performance Optimization**:
+   - Only captures when using vision-capable models
+   - Caches viewport client reference
+   - Efficient image resizing algorithm
 
 ## Future Enhancements
 

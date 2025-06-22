@@ -70,6 +70,99 @@ enum class ESceneGenieUsageContext : uint8
 };
 
 /**
+ * Enhanced visual properties for assets
+ */
+USTRUCT(BlueprintType)
+struct SCENE_GENIE_API FSceneGenieVisualProperties
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visual")
+	TArray<FLinearColor> DominantColors;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visual")
+	ESceneGenieVisualStyle VisualStyle = ESceneGenieVisualStyle::Unknown;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visual")
+	float AverageRoughness = 0.5f;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visual")
+	float AverageMetallic = 0.0f;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visual")
+	bool bHasTransparency = false;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visual")
+	bool bHasEmissive = false;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visual")
+	int32 MaxTextureResolution = 0;
+
+	/** Convert to JSON */
+	TSharedPtr<FJsonObject> ToJson() const;
+};
+
+/**
+ * Semantic information about assets
+ */
+USTRUCT(BlueprintType)
+struct SCENE_GENIE_API FSceneGenieSemanticInfo
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Semantic")
+	ESceneGenieUsageContext UsageContext = ESceneGenieUsageContext::Unknown;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Semantic")
+	TArray<FString> Tags;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Semantic")
+	FString Theme;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Semantic")
+	float HumanScaleReference = 1.0f; // Relative to human height (1.8m)
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Semantic")
+	TArray<FString> RelatedAssets;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Semantic")
+	FString UsageHint;
+
+	/** Convert to JSON */
+	TSharedPtr<FJsonObject> ToJson() const;
+};
+
+/**
+ * Performance metrics for assets
+ */
+USTRUCT(BlueprintType)
+struct SCENE_GENIE_API FSceneGeniePerformanceMetrics
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Performance")
+	int32 VertexCount = 0;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Performance")
+	int32 TriangleCount = 0;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Performance")
+	int32 DrawCalls = 0;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Performance")
+	int32 TextureMemoryKB = 0;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Performance")
+	int32 LODCount = 0;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Performance")
+	TArray<int32> LODTriangleCounts;
+
+	/** Convert to JSON */
+	TSharedPtr<FJsonObject> ToJson() const;
+};
+
+/**
  * Base struct for storing common asset properties
  */
 USTRUCT(BlueprintType)
@@ -394,99 +487,6 @@ struct FSceneGenieLandscapeData : public FSceneGenieAssetData
 };
 
 /**
- * Enhanced visual properties for assets
- */
-USTRUCT(BlueprintType)
-struct SCENE_GENIE_API FSceneGenieVisualProperties
-{
-	GENERATED_BODY()
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visual")
-	TArray<FLinearColor> DominantColors;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visual")
-	ESceneGenieVisualStyle VisualStyle = ESceneGenieVisualStyle::Unknown;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visual")
-	float AverageRoughness = 0.5f;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visual")
-	float AverageMetallic = 0.0f;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visual")
-	bool bHasTransparency = false;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visual")
-	bool bHasEmissive = false;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visual")
-	int32 MaxTextureResolution = 0;
-
-	/** Convert to JSON */
-	TSharedPtr<FJsonObject> ToJson() const;
-};
-
-/**
- * Semantic information about assets
- */
-USTRUCT(BlueprintType)
-struct SCENE_GENIE_API FSceneGenieSemanticInfo
-{
-	GENERATED_BODY()
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Semantic")
-	ESceneGenieUsageContext UsageContext = ESceneGenieUsageContext::Unknown;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Semantic")
-	TArray<FString> Tags;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Semantic")
-	FString Theme;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Semantic")
-	float HumanScaleReference = 1.0f; // Relative to human height (1.8m)
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Semantic")
-	TArray<FString> RelatedAssets;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Semantic")
-	FString UsageHint;
-
-	/** Convert to JSON */
-	TSharedPtr<FJsonObject> ToJson() const;
-};
-
-/**
- * Performance metrics for assets
- */
-USTRUCT(BlueprintType)
-struct SCENE_GENIE_API FSceneGeniePerformanceMetrics
-{
-	GENERATED_BODY()
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Performance")
-	int32 VertexCount = 0;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Performance")
-	int32 TriangleCount = 0;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Performance")
-	int32 DrawCalls = 0;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Performance")
-	int32 TextureMemoryKB = 0;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Performance")
-	int32 LODCount = 0;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Performance")
-	TArray<int32> LODTriangleCounts;
-
-	/** Convert to JSON */
-	TSharedPtr<FJsonObject> ToJson() const;
-};
-
-/**
  * Helper class for asset processing operations
  */
 UCLASS()
@@ -629,6 +629,18 @@ struct SCENE_GENIE_API FLLMModelConfig
 };
 
 /**
+ * Vector array wrapper for reflection system compatibility
+ */
+USTRUCT(BlueprintType)
+struct SCENE_GENIE_API FSceneGenieVectorArray
+{
+    GENERATED_BODY()
+
+    UPROPERTY(BlueprintReadWrite, Category = "Composition")
+    TArray<FVector> Positions;
+};
+
+/**
  * Scene composition information
  */
 USTRUCT(BlueprintType)
@@ -638,7 +650,7 @@ struct SCENE_GENIE_API FSceneGenieComposition
 
     /** Map of existing actors by type with their positions */
     UPROPERTY(BlueprintReadWrite, Category = "Composition")
-    TMap<FString, TArray<FVector>> ActorTypePositions;
+    TMap<FString, FSceneGenieVectorArray> ActorTypePositions;
 
     /** Density map showing concentration of objects in different areas */
     UPROPERTY(BlueprintReadWrite, Category = "Composition")
@@ -859,6 +871,18 @@ struct SCENE_GENIE_API FSceneGenieContext
     /** Grid snap size */
     UPROPERTY(BlueprintReadWrite, Category = "Context")
     float GridSnapSize = 10.0f;
+
+    /** Viewport screenshot as base64 encoded string (512x512) */
+    UPROPERTY(BlueprintReadWrite, Category = "Context")
+    FString ViewportScreenshotBase64;
+
+    /** Selected actors that are visible in the viewport screenshot */
+    UPROPERTY(BlueprintReadWrite, Category = "Context")
+    TArray<FString> VisibleSelectedActors;
+
+    /** Bounds of selected actors in screen space for visual reference */
+    UPROPERTY(BlueprintReadWrite, Category = "Context")
+    TMap<FString, FVector2D> SelectedActorScreenPositions;
 
     /** Convert context to JSON string */
     FString ToJson() const;

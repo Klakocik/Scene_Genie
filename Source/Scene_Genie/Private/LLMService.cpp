@@ -112,7 +112,7 @@ FString FSceneGenieComposition::ToJson() const
     for (const auto& Pair : ActorTypePositions)
     {
         TArray<TSharedPtr<FJsonValue>> PositionsArray;
-        for (const FVector& Pos : Pair.Value)
+        for (const FVector& Pos : Pair.Value.Positions)
         {
             TSharedPtr<FJsonObject> PosObj = MakeShared<FJsonObject>();
             PosObj->SetNumberField("x", Pos.X);

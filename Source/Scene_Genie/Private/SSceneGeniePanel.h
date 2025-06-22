@@ -10,6 +10,9 @@
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/SWindow.h"
+#include "Engine/Texture2D.h"
+#include "ImageUtils.h"
+#include "Misc/Base64.h"
 
 class SSceneGeniePanel : public SCompoundWidget
 {
@@ -104,6 +107,12 @@ private:
 
 	/** Gather performance state */
 	FSceneGeniePerformanceState GatherPerformanceState(UWorld* World) const;
+
+	/** Capture viewport screenshot and encode to base64 */
+	FString CaptureViewportScreenshot(class FLevelEditorViewportClient* ViewportClient, TArray<FString>& OutVisibleSelectedActors, TMap<FString, FVector2D>& OutScreenPositions) const;
+
+	/** Check if actor is visible in viewport */
+	bool IsActorVisibleInViewport(class AActor* Actor, class FLevelEditorViewportClient* ViewportClient) const;
 
 	/** Analyze asset for enhanced properties */
 	void AnalyzeAssetProperties(TSharedPtr<FSceneGenieAssetData> AssetData) const;
