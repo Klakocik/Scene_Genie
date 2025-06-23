@@ -285,36 +285,15 @@ FString FSceneGenieContext::ToJson() const
     
     JsonObject->SetObjectField("viewportCamera", ViewportCamera);
     
-    // Add selected actor info if available
-    if (bHasSelectedActor)
+    // Add selected actors array
+    if (SelectedActors.Num() > 0)
     {
-        TSharedPtr<FJsonObject> SelectedActor = MakeShared<FJsonObject>();
-        SelectedActor->SetStringField("name", SelectedActorName);
-        SelectedActor->SetStringField("type", SelectedActorType);
-        
-        TSharedPtr<FJsonObject> ActorPos = MakeShared<FJsonObject>();
-        ActorPos->SetNumberField("x", SelectedActorPosition.X);
-        ActorPos->SetNumberField("y", SelectedActorPosition.Y);
-        ActorPos->SetNumberField("z", SelectedActorPosition.Z);
-        SelectedActor->SetObjectField("position", ActorPos);
-        
-        TSharedPtr<FJsonObject> Bounds = MakeShared<FJsonObject>();
-        
-        TSharedPtr<FJsonObject> BoundsMin = MakeShared<FJsonObject>();
-        BoundsMin->SetNumberField("x", SelectedActorBoundsMin.X);
-        BoundsMin->SetNumberField("y", SelectedActorBoundsMin.Y);
-        BoundsMin->SetNumberField("z", SelectedActorBoundsMin.Z);
-        Bounds->SetObjectField("min", BoundsMin);
-        
-        TSharedPtr<FJsonObject> BoundsMax = MakeShared<FJsonObject>();
-        BoundsMax->SetNumberField("x", SelectedActorBoundsMax.X);
-        BoundsMax->SetNumberField("y", SelectedActorBoundsMax.Y);
-        BoundsMax->SetNumberField("z", SelectedActorBoundsMax.Z);
-        Bounds->SetObjectField("max", BoundsMax);
-        
-        SelectedActor->SetObjectField("bounds", Bounds);
-        
-        JsonObject->SetObjectField("selectedActor", SelectedActor);
+        TArray<TSharedPtr<FJsonValue>> SelectedActorsArray;
+        for (const FSceneGenieSelectedActorInfo& ActorInfo : SelectedActors)
+        {
+            SelectedActorsArray.Add(MakeShared<FJsonValueObject>(ActorInfo.ToJson()));
+        }
+        JsonObject->SetArrayField("selectedActors", SelectedActorsArray);
     }
     
     // Add landscape info
@@ -354,16 +333,7 @@ FString FSceneGenieContext::ToJson() const
     
     JsonObject->SetObjectField("worldBounds", WorldBounds);
     
-    // Add previously placed asset IDs
-    if (PlacedAssetIds.Num() > 0)
-    {
-        TArray<TSharedPtr<FJsonValue>> PlacedIds;
-        for (const FString& AssetId : PlacedAssetIds)
-        {
-            PlacedIds.Add(MakeShared<FJsonValueString>(AssetId));
-        }
-        JsonObject->SetArrayField("previouslyPlacedAssets", PlacedIds);
-    }
+
     
     // Add enhanced context data
     JsonObject->SetStringField("composition", Composition.ToJson());
@@ -389,12 +359,220 @@ FString FSceneGenieContext::ToJson() const
 TArray<FLLMModelConfig> ULLMService::AvailableModels;
 TMap<ELLMProvider, FString> ULLMService::ApiKeys;
 
-FString ULLMService::GenerateSystemPrompt()
+FString ULLMService::GenerateSystemPrompt(const FSceneGenieContext& Context)
 {
+    FString ContextInfo;
+    
+    // Add viewport camera information
+    ContextInfo += FString::Printf(
+        TEXT("CURRENT SCENE CONTEXT:\n")
+        TEXT("Viewport Camera:\n")
+        TEXT("- Position: X=%.2f, Y=%.2f, Z=%.2f\n")
+        TEXT("- Direction: X=%.2f, Y=%.2f, Z=%.2f\n")
+        TEXT("- Up Vector: X=%.2f, Y=%.2f, Z=%.2f\n")
+        TEXT("- Field of View: %.1f degrees\n")
+        TEXT("- Aspect Ratio: %.3f\n")
+        TEXT("- Grid Snap Size: %.1f units\n\n"),
+        Context.CameraPosition.X, Context.CameraPosition.Y, Context.CameraPosition.Z,
+        Context.CameraDirection.X, Context.CameraDirection.Y, Context.CameraDirection.Z,
+        Context.CameraUp.X, Context.CameraUp.Y, Context.CameraUp.Z,
+        Context.ViewportFOV,
+        Context.ViewportAspectRatio,
+        Context.GridSnapSize
+    );
+    
+    // Add selected actors information if available
+    if (Context.SelectedActors.Num() > 0)
+    {
+        ContextInfo += FString::Printf(TEXT("Selected Actors (%d):\n"), Context.SelectedActors.Num());
+        for (int32 i = 0; i < Context.SelectedActors.Num(); i++)
+        {
+            const FSceneGenieSelectedActorInfo& ActorInfo = Context.SelectedActors[i];
+            ContextInfo += FString::Printf(
+                TEXT("- Actor %d: %s\n")
+                TEXT("  - Type: %s\n")
+                TEXT("  - Position: X=%.2f, Y=%.2f, Z=%.2f\n")
+                TEXT("  - Bounds Min: X=%.2f, Y=%.2f, Z=%.2f\n")
+                TEXT("  - Bounds Max: X=%.2f, Y=%.2f, Z=%.2f\n")
+                TEXT("  - Size: X=%.2f, Y=%.2f, Z=%.2f\n"),
+                i + 1,
+                *ActorInfo.Name,
+                *ActorInfo.Type,
+                ActorInfo.Position.X, ActorInfo.Position.Y, ActorInfo.Position.Z,
+                ActorInfo.BoundsMin.X, ActorInfo.BoundsMin.Y, ActorInfo.BoundsMin.Z,
+                ActorInfo.BoundsMax.X, ActorInfo.BoundsMax.Y, ActorInfo.BoundsMax.Z,
+                ActorInfo.BoundsMax.X - ActorInfo.BoundsMin.X,
+                ActorInfo.BoundsMax.Y - ActorInfo.BoundsMin.Y,
+                ActorInfo.BoundsMax.Z - ActorInfo.BoundsMin.Z
+            );
+        }
+        ContextInfo += TEXT("\n");
+    }
+    
+    // Add landscape information
+    ContextInfo += FString::Printf(
+        TEXT("Landscape: %s\n"),
+        Context.bHasLandscape ? TEXT("Present") : TEXT("Not present")
+    );
+    
+    if (Context.bHasLandscape && Context.LandscapeHeightSamples.Num() > 0)
+    {
+        ContextInfo += TEXT("- Sample Heights:\n");
+        for (int32 i = 0; i < FMath::Min(5, Context.LandscapeHeightSamples.Num()); i++)
+        {
+            const FVector& Sample = Context.LandscapeHeightSamples[i];
+            ContextInfo += FString::Printf(
+                TEXT("  - Point %d: X=%.2f, Y=%.2f, Height=%.2f\n"),
+                i + 1, Sample.X, Sample.Y, Sample.Z
+            );
+        }
+        if (Context.LandscapeHeightSamples.Num() > 5)
+        {
+            ContextInfo += FString::Printf(TEXT("  - ... and %d more points\n"), Context.LandscapeHeightSamples.Num() - 5);
+        }
+    }
+    ContextInfo += TEXT("\n");
+    
+    // Add world bounds
+    ContextInfo += FString::Printf(
+        TEXT("World Bounds:\n")
+        TEXT("- Min: X=%.2f, Y=%.2f, Z=%.2f\n")
+        TEXT("- Max: X=%.2f, Y=%.2f, Z=%.2f\n")
+        TEXT("- Size: X=%.2f, Y=%.2f, Z=%.2f\n\n"),
+        Context.WorldBoundsMin.X, Context.WorldBoundsMin.Y, Context.WorldBoundsMin.Z,
+        Context.WorldBoundsMax.X, Context.WorldBoundsMax.Y, Context.WorldBoundsMax.Z,
+        Context.WorldBoundsMax.X - Context.WorldBoundsMin.X,
+        Context.WorldBoundsMax.Y - Context.WorldBoundsMin.Y,
+        Context.WorldBoundsMax.Z - Context.WorldBoundsMin.Z
+    );
+    
+    // Add composition information
+    ContextInfo += FString::Printf(
+        TEXT("Scene Composition:\n")
+        TEXT("- Total Actor Count: %d\n")
+        TEXT("- Scene Center of Mass: X=%.2f, Y=%.2f, Z=%.2f\n"),
+        Context.Composition.TotalActorCount,
+        Context.Composition.SceneCenterOfMass.X,
+        Context.Composition.SceneCenterOfMass.Y,
+        Context.Composition.SceneCenterOfMass.Z
+    );
+    
+    if (Context.Composition.ActorTypePositions.Num() > 0)
+    {
+        ContextInfo += TEXT("- Actor Types in Scene:\n");
+        for (const auto& Pair : Context.Composition.ActorTypePositions)
+        {
+            ContextInfo += FString::Printf(TEXT("  - %s: %d instances\n"), *Pair.Key, Pair.Value.Positions.Num());
+        }
+    }
+    
+    if (Context.Composition.HighDensityAreas.Num() > 0)
+    {
+        ContextInfo += FString::Printf(TEXT("- High Density Areas: %d locations\n"), Context.Composition.HighDensityAreas.Num());
+    }
+    
+    if (Context.Composition.FocalPoints.Num() > 0)
+    {
+        ContextInfo += FString::Printf(TEXT("- Focal Points: %d locations\n"), Context.Composition.FocalPoints.Num());
+    }
+    ContextInfo += TEXT("\n");
+    
+    // Add environment information
+    ContextInfo += FString::Printf(
+        TEXT("Environment:\n")
+        TEXT("- Type: %s\n")
+        TEXT("- Architectural Style: %s\n")
+        TEXT("- Theme: %s\n")
+        TEXT("- Average Object Scale: %.2f\n"),
+        *Context.Environment.EnvironmentType,
+        *Context.Environment.ArchitecturalStyle,
+        *Context.Environment.SceneTheme,
+        Context.Environment.AverageObjectScale
+    );
+    
+    if (Context.Environment.DominantMaterials.Num() > 0)
+    {
+        ContextInfo += TEXT("- Dominant Materials: ");
+        for (int32 i = 0; i < Context.Environment.DominantMaterials.Num(); i++)
+        {
+            ContextInfo += Context.Environment.DominantMaterials[i];
+            if (i < Context.Environment.DominantMaterials.Num() - 1)
+            {
+                ContextInfo += TEXT(", ");
+            }
+        }
+        ContextInfo += TEXT("\n");
+    }
+    ContextInfo += TEXT("\n");
+    
+    // Add lighting information
+    ContextInfo += FString::Printf(
+        TEXT("Lighting:\n")
+        TEXT("- Time of Day: %.1f hours\n")
+        TEXT("- Dominant Light Color: R=%.2f, G=%.2f, B=%.2f\n")
+        TEXT("- Sky Light Intensity: %.2f\n")
+        TEXT("- Fog Density: %.3f\n"),
+        Context.Lighting.TimeOfDay,
+        Context.Lighting.DominantLightColor.R,
+        Context.Lighting.DominantLightColor.G,
+        Context.Lighting.DominantLightColor.B,
+        Context.Lighting.SkyLightIntensity,
+        Context.Lighting.FogDensity
+    );
+    
+    if (Context.Lighting.LightTypes.Num() > 0)
+    {
+        ContextInfo += TEXT("- Light Types: ");
+        for (int32 i = 0; i < Context.Lighting.LightTypes.Num(); i++)
+        {
+            ContextInfo += Context.Lighting.LightTypes[i];
+            if (i < Context.Lighting.LightTypes.Num() - 1)
+            {
+                ContextInfo += TEXT(", ");
+            }
+        }
+        ContextInfo += TEXT("\n");
+    }
+    
+    if (Context.Lighting.ActivePostProcessEffects.Num() > 0)
+    {
+        ContextInfo += TEXT("- Active Post-Process Effects: ");
+        for (int32 i = 0; i < Context.Lighting.ActivePostProcessEffects.Num(); i++)
+        {
+            ContextInfo += Context.Lighting.ActivePostProcessEffects[i];
+            if (i < Context.Lighting.ActivePostProcessEffects.Num() - 1)
+            {
+                ContextInfo += TEXT(", ");
+            }
+        }
+        ContextInfo += TEXT("\n");
+    }
+    ContextInfo += TEXT("\n");
+    
+    // Add performance information
+    ContextInfo += FString::Printf(
+        TEXT("Performance:\n")
+        TEXT("- Current Polygon Count: %d\n")
+        TEXT("- Current Draw Calls: %d\n")
+        TEXT("- Current Texture Memory: %.2f MB\n")
+        TEXT("- Target Polygon Budget: %d\n")
+        TEXT("- Target Draw Call Budget: %d\n")
+        TEXT("- Performance Tier: %s\n\n"),
+        Context.Performance.CurrentPolyCount,
+        Context.Performance.CurrentDrawCalls,
+        Context.Performance.CurrentTextureMemoryMB,
+        Context.Performance.TargetPolyBudget,
+        Context.Performance.TargetDrawCallBudget,
+        *Context.Performance.PerformanceTier
+    );
+    
+
+    
     return FString::Printf(
         TEXT("You are an AI assistant specialized in generating Unreal Engine 5 scenes. Based on the provided assets and user prompt, ")
         TEXT("you will generate a sequence of actions to create the requested scene.\n\n")
         TEXT("CRITICAL: You must respond ONLY with a valid JSON array. No explanations, no comments, no text before or after the JSON.\n\n")
+        TEXT("%s")  // Insert dynamic context info here
         TEXT("ASSET INFORMATION:\n")
         TEXT("You will receive a JSON object containing available assets with the following structure:\n")
         TEXT("- name: Asset display name\n")
@@ -405,33 +583,22 @@ FString ULLMService::GenerateSystemPrompt()
         TEXT("- semanticInfo: {usageContext (Indoor/Outdoor/Both), tags[], theme, humanScaleReference, relatedAssets[], usageHint}\n")
         TEXT("- performanceMetrics: {vertexCount, triangleCount, drawCalls, textureMemoryKB, lodCount, lodTriangleCounts[]}\n")
         TEXT("- Additional type-specific properties (materials, bones, components, etc.)\n\n")
-        TEXT("ENHANCED CONTEXT DATA:\n")
-        TEXT("- viewportCamera: {position: {x,y,z}, direction: {x,y,z}, up: {x,y,z}}\n")
-        TEXT("- selectedActor: {name, type, position: {x,y,z}, bounds: {min: {x,y,z}, max: {x,y,z}}}\n")
-        TEXT("- landscape: {exists: bool, heightAtPoints: [{x,y,z}]} - use Z values for ground height\n")
-        TEXT("- worldBounds: {min: {x,y,z}, max: {x,y,z}} - the playable area limits\n")
-        TEXT("- composition: {actorTypePositions, highDensityAreas[], focalPoints[], sceneCenterOfMass, totalActorCount}\n")
-        TEXT("- environment: {environmentType, architecturalStyle, sceneTheme, averageObjectScale, dominantMaterials[]}\n")
-        TEXT("- lighting: {timeOfDay, lightTypes[], lightPositions[], dominantLightColor, skyLightIntensity, fogDensity, activePostProcessEffects[]}\n")
-        TEXT("- performance: {currentPolyCount, currentDrawCalls, currentTextureMemoryMB, targetPolyBudget, targetDrawCallBudget, performanceTier}\n")
-        TEXT("- viewportInfo: {fov, aspectRatio, gridSnapSize}\n")
-        TEXT("- previouslyPlacedAssets: [asset_ids] - IDs of assets placed in this session\n\n")
-        TEXT("AVAILABLE ACTIONS:\n")
+        TEXT("AVAILABLE ACTIONS:\n"),
+        *ContextInfo
         TEXT("1. place_asset\n")
         TEXT("   - asset_path: string (use 'path' from asset data)\n")
         TEXT("   - location: {x: float, y: float, z: float}\n")
         TEXT("   - rotation: {pitch: float, yaw: float, roll: float} (optional, defaults to 0,0,0)\n")
-        TEXT("   - scale: {x: float, y: float, z: float} (optional, defaults to 1,1,1)\n")
-        TEXT("   - asset_id: string (optional, assign a unique ID for later reference)\n\n")
+        TEXT("   - scale: {x: float, y: float, z: float} (optional, defaults to 1,1,1)\n\n")
         TEXT("2. rotate_asset\n")
-        TEXT("   - asset_id: string (ID from place_asset or previouslyPlacedAssets)\n")
+        TEXT("   - asset_id: string (use actor name from selectedActors array)\n")
         TEXT("   - rotation: {pitch: float, yaw: float, roll: float}\n")
         TEXT("   - relative: bool (true for relative rotation, false for absolute)\n\n")
         TEXT("3. set_scale\n")
-        TEXT("   - asset_id: string\n")
+        TEXT("   - asset_id: string (use actor name from selectedActors array)\n")
         TEXT("   - scale: {x: float, y: float, z: float}\n\n")
         TEXT("4. group_assets\n")
-        TEXT("   - asset_ids: [string] (array of asset IDs)\n")
+        TEXT("   - asset_ids: [string] (array of actor names)\n")
         TEXT("   - group_name: string\n\n")
         TEXT("5. add_lighting\n")
         TEXT("   - light_type: string (\"point\", \"spot\", \"directional\", \"rect\", \"sky\")\n")
@@ -439,11 +606,11 @@ FString ULLMService::GenerateSystemPrompt()
         TEXT("   - intensity: float (lumens for point/spot, lux for directional)\n")
         TEXT("   - color: {r: float, g: float, b: float} (0-1 range)\n\n")
         TEXT("6. apply_material\n")
-        TEXT("   - asset_id: string\n")
+        TEXT("   - asset_id: string (use actor name from selectedActors array)\n")
         TEXT("   - material_path: string (path to material asset)\n")
         TEXT("   - slot_index: int (material slot index, default 0)\n\n")
         TEXT("7. align_to_surface\n")
-        TEXT("   - asset_id: string\n")
+        TEXT("   - asset_id: string (use actor name from selectedActors array)\n")
         TEXT("   - trace_direction: {x: float, y: float, z: float} (default {0,0,-1} for down)\n")
         TEXT("   - offset: float (distance from surface)\n\n")
         TEXT("8. distribute_in_bounds\n")
@@ -453,19 +620,29 @@ FString ULLMService::GenerateSystemPrompt()
         TEXT("   - count: int (number of instances)\n")
         TEXT("   - pattern: string (\"grid\", \"random\", \"circular\")\n")
         TEXT("   - align_to_surface: bool (optional, default true)\n\n")
+        TEXT("9. delete_asset\n")
+        TEXT("   - asset_id: string (use actor name from selectedActors array)\n\n")
+        TEXT("WORKING WITH SELECTED ACTORS:\n")
+        TEXT("- Selected actors appear in the context as 'selectedActors' array\n")
+        TEXT("- When user refers to 'this', 'these', 'selected' - they mean the selected actors\n")
+        TEXT("- For actions on selected actors, use their names directly from the selectedActors array\n")
+        TEXT("- Selected actors provide position, bounds, type for spatial references\n")
+        TEXT("- To move selected actors, delete them first then place new ones at desired locations\n")
+        TEXT("- For transforming multiple selected actors, apply actions to each one individually\n\n")
         TEXT("SPATIAL REFERENCES:\n")
         TEXT("- \"in front\"/\"behind\"/\"left\"/\"right\": Relative to viewport camera direction\n")
         TEXT("- \"inside [object]\": Within bounds of selected or named object\n")
         TEXT("- \"on top of [object]\": Use object's bounds.max.z + half of new object's boxExtent.z\n")
-        TEXT("- \"next to [object]\": Adjacent to previously placed object\n")
-        TEXT("- \"near\"/\"far\": Distance relative to camera or reference point\n\n")
+        TEXT("- \"next to [object]\": Adjacent to selected actor or previously placed object\n")
+        TEXT("- \"near\"/\"far\": Distance relative to camera or reference point\n")
+        TEXT("- \"this\"/\"it\": Refers to the selected actor\n\n")
         TEXT("CRITICAL PLACEMENT RULES:\n")
         TEXT("1. ALWAYS place objects on the ground/landscape by default (use landscape heightAtPoints if available)\n")
         TEXT("2. When placing on terrain, set Z coordinate to match landscape height at that XY position\n")
         TEXT("3. For stacking objects, calculate Z as: previous_object.z + previous_object.boxExtent.z + new_object.boxExtent.z\n")
         TEXT("4. Use align_to_surface action after placement for precise ground alignment\n")
-        TEXT("5. Assign unique asset_id to each placed object for relative positioning\n")
-        TEXT("6. Reference previouslyPlacedAssets for \"near\", \"around\", or \"next to\" placements\n")
+        TEXT("5. Actors will be automatically named with incremental numbers if duplicates exist\n")
+        TEXT("6. Reference selected actors or recently placed actors by their names for spatial references\n")
         TEXT("7. Maintain realistic spacing - don't overlap objects unless requested\n")
         TEXT("8. Unreal uses centimeters: 100 units = 1 meter\n\n")
         TEXT("SCENE UNDERSTANDING & COMPOSITION:\n")
@@ -487,36 +664,28 @@ FString ULLMService::GenerateSystemPrompt()
         TEXT("- ALL float values for location, rotation, and scale must be rounded to a maximum of two decimal places.\n")
         TEXT("- The JSON must start with [ and end with ]\n")
         TEXT("- Each action must have \"action\" and \"parameters\" fields\n\n")
-        TEXT("Example response for placing chairs on ground:\n")
+        TEXT("Example response for placing and transforming objects:\n")
         TEXT("[\n")
         TEXT("  {\n")
         TEXT("    \"action\": \"place_asset\",\n")
         TEXT("    \"parameters\": {\n")
         TEXT("      \"asset_path\": \"/Game/Props/SM_Chair\",\n")
-        TEXT("      \"location\": {\"x\": 0, \"y\": 0, \"z\": 0},\n")
-        TEXT("      \"asset_id\": \"chair_1\"\n")
-        TEXT("    }\n")
-        TEXT("  },\n")
-        TEXT("  {\n")
-        TEXT("    \"action\": \"align_to_surface\",\n")
-        TEXT("    \"parameters\": {\n")
-        TEXT("      \"asset_id\": \"chair_1\",\n")
-        TEXT("      \"offset\": 0\n")
+        TEXT("      \"location\": {\"x\": 0, \"y\": 0, \"z\": 0}\n")
         TEXT("    }\n")
         TEXT("  },\n")
         TEXT("  {\n")
         TEXT("    \"action\": \"place_asset\",\n")
         TEXT("    \"parameters\": {\n")
-        TEXT("      \"asset_path\": \"/Game/Props/SM_Chair\",\n")
-        TEXT("      \"location\": {\"x\": 200, \"y\": 0, \"z\": 0},\n")
-        TEXT("      \"asset_id\": \"chair_2\"\n")
+        TEXT("      \"asset_path\": \"/Game/Props/SM_Table\",\n")
+        TEXT("      \"location\": {\"x\": 200, \"y\": 0, \"z\": 0}\n")
         TEXT("    }\n")
         TEXT("  },\n")
         TEXT("  {\n")
-        TEXT("    \"action\": \"align_to_surface\",\n")
+        TEXT("    \"action\": \"rotate_asset\",\n")
         TEXT("    \"parameters\": {\n")
-        TEXT("      \"asset_id\": \"chair_2\",\n")
-        TEXT("      \"offset\": 0\n")
+        TEXT("      \"asset_id\": \"MySelectedActor\",\n")
+        TEXT("      \"rotation\": {\"pitch\": 0, \"yaw\": 45, \"roll\": 0},\n")
+        TEXT("      \"relative\": false\n")
         TEXT("    }\n")
         TEXT("  }\n")
         TEXT("]\n\n")
@@ -529,28 +698,30 @@ void ULLMService::Initialize()
     // Add available models
     AvailableModels.Empty();
 
-    // Claude 3.7 Sonnet Thinking
+    // Claude Sonnet 4.0 Thinking
     AvailableModels.Add(FLLMModelConfig(
-        ELLMModel::Claude37SonnetThinking,
+        ELLMModel::Claude4SonnetThinking,
         ELLMProvider::Anthropic,
-        TEXT("claude-3-7-sonnet-latest"),
-        TEXT("Claude 3.7 Sonnet Thinking"),
+        TEXT("claude-sonnet-4-20250514-thinking"),
+        TEXT("Claude Sonnet 4.0 Thinking"),
         TEXT("https://api.anthropic.com/v1/messages"),
         0.5f, // lower temperature for "thinking"
         0.9f,
-        16384
+        20000, // max tokens
+        10000  // thinking budget
     ));
 
-    // Claude 3.7 Sonnet
+    // Claude Sonnet 4.0
     AvailableModels.Add(FLLMModelConfig(
-        ELLMModel::Claude37Sonnet,
+        ELLMModel::Claude4Sonnet,
         ELLMProvider::Anthropic,
-        TEXT("claude-3-7-sonnet-latest"),
-        TEXT("Claude 3.7 Sonnet"),
+        TEXT("claude-sonnet-4-20250514"),
+        TEXT("Claude Sonnet 4.0"),
         TEXT("https://api.anthropic.com/v1/messages"),
-        0.7f,
-        0.95f,
-        16384
+        0.6f, // higher temperature for creativity
+        0.9f,
+        16384, // max tokens
+        10000  // thinking budget (not used for non-thinking models, but kept for consistency)
     ));
 
     // Gemini 2.5 Pro
@@ -671,8 +842,13 @@ TSharedRef<IHttpRequest, ESPMode::ThreadSafe> ULLMService::CreateAnthropicApiReq
     HttpRequest->SetHeader("x-api-key", GetApiKey(ELLMProvider::Anthropic)); // Use secure API key retrieval
     HttpRequest->SetHeader("anthropic-version", "2023-06-01");
 
-    // Generate system prompt with asset information
-    FString SystemPrompt = GenerateSystemPrompt();
+    // Generate system prompt with context information
+    FString SystemPrompt = GenerateSystemPrompt(Context);
+    
+    // Log the system prompt
+    UE_LOG(LogTemp, Log, TEXT("=== SYSTEM PROMPT FOR ANTHROPIC ==="));
+    UE_LOG(LogTemp, Log, TEXT("%s"), *SystemPrompt);
+    UE_LOG(LogTemp, Log, TEXT("=== END SYSTEM PROMPT ==="));
 
     // Create asset descriptions
     FString AssetsJson = USceneGenieAssetProcessor::ConvertAssetsToJson(Assets);
@@ -714,6 +890,12 @@ TSharedRef<IHttpRequest, ESPMode::ThreadSafe> ULLMService::CreateAnthropicApiReq
     JsonPayload->SetNumberField("temperature", ModelConfig.Temperature);
     JsonPayload->SetNumberField("top_p", ModelConfig.TopP);
 
+    // Add thinking budget for thinking models
+    if (ModelConfig.Model == ELLMModel::Claude4SonnetThinking)
+    {
+        JsonPayload->SetNumberField("thinking_budget", ModelConfig.ThinkingBudget);
+    }
+
     // Convert to JSON string
     FString JsonString;
     TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&JsonString);
@@ -736,7 +918,12 @@ TSharedRef<IHttpRequest, ESPMode::ThreadSafe> ULLMService::CreateOpenAIApiReques
     HttpRequest->SetHeader("Authorization", FString::Printf(TEXT("Bearer %s"), *GetApiKey(ELLMProvider::OpenAI)));
 
     // Generate system prompt
-    FString SystemPrompt = GenerateSystemPrompt();
+    FString SystemPrompt = GenerateSystemPrompt(Context);
+    
+    // Log the system prompt
+    UE_LOG(LogTemp, Log, TEXT("=== SYSTEM PROMPT FOR OPENAI ==="));
+    UE_LOG(LogTemp, Log, TEXT("%s"), *SystemPrompt);
+    UE_LOG(LogTemp, Log, TEXT("=== END SYSTEM PROMPT ==="));
     
     // Create asset descriptions
     FString AssetsJson = USceneGenieAssetProcessor::ConvertAssetsToJson(Assets);
@@ -804,7 +991,12 @@ TSharedRef<IHttpRequest, ESPMode::ThreadSafe> ULLMService::CreateGoogleApiReques
     HttpRequest->SetHeader("Content-Type", "application/json");
 
     // Generate system prompt
-    FString SystemPrompt = GenerateSystemPrompt();
+    FString SystemPrompt = GenerateSystemPrompt(Context);
+    
+    // Log the system prompt
+    UE_LOG(LogTemp, Log, TEXT("=== SYSTEM PROMPT FOR GOOGLE ==="));
+    UE_LOG(LogTemp, Log, TEXT("%s"), *SystemPrompt);
+    UE_LOG(LogTemp, Log, TEXT("=== END SYSTEM PROMPT ==="));
     
     // Create asset descriptions
     FString AssetsJson = USceneGenieAssetProcessor::ConvertAssetsToJson(Assets);

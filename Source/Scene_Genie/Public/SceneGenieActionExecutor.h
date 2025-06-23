@@ -93,6 +93,12 @@ private:
         FString& OutMessage
     );
     
+    static bool ExecuteDeleteAsset(
+        const FSceneGenieAction& Action,
+        TMap<FString, AActor*>& PlacedActors,
+        FString& OutMessage
+    );
+    
     /** Helper functions */
     static FVector ParseVector(const FString& VectorString);
     static FRotator ParseRotator(const FString& RotatorString);
@@ -100,5 +106,12 @@ private:
     static TSharedPtr<FSceneGenieAssetData> FindAssetByPath(
         const FString& AssetPath,
         const TArray<TSharedPtr<FSceneGenieAssetData>>& AvailableAssets
+    );
+    
+    /** Get actor by ID, handling special "selected" ID */
+    static AActor* GetActorByIdOrSelected(
+        const FString& AssetId,
+        const TMap<FString, AActor*>& PlacedActors,
+        FString& OutErrorMessage
     );
 }; 

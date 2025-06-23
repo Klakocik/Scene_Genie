@@ -118,7 +118,7 @@ private:
 	void AnalyzeAssetProperties(TSharedPtr<FSceneGenieAssetData> AssetData) const;
 
 	/** List of asset IDs placed in this session */
-	mutable TArray<FString> PlacedAssetIds;
+
 	
 	/** Map of placed actors in this session for action execution */
 	TMap<FString, AActor*> PlacedActorsMap;

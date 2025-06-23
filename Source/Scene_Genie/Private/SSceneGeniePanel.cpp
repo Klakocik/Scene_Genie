@@ -589,13 +589,7 @@ FReply SSceneGeniePanel::OnSendClicked()
 						
 						ConversationScrollBox->ScrollToEnd();
 						
-						// Update placed asset IDs list if this was a place action
-						if (UpdateMessage.Contains(TEXT("Placed")))
-						{
-							// Extract asset ID from the message if possible
-							// This is a simple approach - could be improved
-							PlacedAssetIds.AddUnique(FString::Printf(TEXT("asset_%d"), PlacedAssetIds.Num()));
-						}
+
 					}),
 					FOnActionExecutionComplete::CreateLambda([this, ResponseTextBlock](bool bSuccess, const FString& CompleteMessage)
 					{
@@ -840,12 +834,7 @@ FReply SSceneGeniePanel::UseLocalApi()
 						
 						ConversationScrollBox->ScrollToEnd();
 						
-						// Update placed asset IDs list if this was a place action
-						if (UpdateMessage.Contains(TEXT("Placed")))
-						{
-							// Extract asset ID from the message if possible
-							PlacedAssetIds.AddUnique(FString::Printf(TEXT("asset_%d"), PlacedAssetIds.Num()));
-						}
+
 					}),
 					FOnActionExecutionComplete::CreateLambda([this](bool bSuccess, const FString& CompleteMessage)
 					{
@@ -1174,23 +1163,27 @@ FSceneGenieContext SSceneGeniePanel::GatherSceneContext() const
 			}
 		}
 		
-		// Get selected actor information
+		// Get selected actors information
 		USelection* Selection = GEditor->GetSelectedActors();
 		if (Selection && Selection->Num() > 0)
 		{
-			// Get the first selected actor
-			AActor* SelectedActor = Cast<AActor>(Selection->GetSelectedObject(0));
-			if (SelectedActor)
+			for (FSelectionIterator It(*Selection); It; ++It)
 			{
-				Context.bHasSelectedActor = true;
-				Context.SelectedActorName = SelectedActor->GetActorLabel();
-				Context.SelectedActorType = SelectedActor->GetClass()->GetName();
-				Context.SelectedActorPosition = SelectedActor->GetActorLocation();
-				
-				// Get actor bounds
-				FBox Bounds = SelectedActor->GetComponentsBoundingBox();
-				Context.SelectedActorBoundsMin = Bounds.Min;
-				Context.SelectedActorBoundsMax = Bounds.Max;
+				AActor* SelectedActor = Cast<AActor>(*It);
+				if (SelectedActor)
+				{
+					FSceneGenieSelectedActorInfo ActorInfo;
+					ActorInfo.Name = SelectedActor->GetActorLabel();
+					ActorInfo.Type = SelectedActor->GetClass()->GetName();
+					ActorInfo.Position = SelectedActor->GetActorLocation();
+					
+					// Get actor bounds
+					FBox Bounds = SelectedActor->GetComponentsBoundingBox();
+					ActorInfo.BoundsMin = Bounds.Min;
+					ActorInfo.BoundsMax = Bounds.Max;
+					
+					Context.SelectedActors.Add(ActorInfo);
+				}
 			}
 		}
 		
@@ -1251,8 +1244,7 @@ FSceneGenieContext SSceneGeniePanel::GatherSceneContext() const
 		}
 	}
 	
-	// Add previously placed asset IDs
-	Context.PlacedAssetIds = PlacedAssetIds;
+
 	
 	// Get the world for enhanced context gathering
 	if (UWorld* World = GEditor->GetEditorWorldContext().World())

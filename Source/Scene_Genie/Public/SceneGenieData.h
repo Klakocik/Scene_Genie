@@ -562,8 +562,8 @@ enum class ELLMProvider : uint8
 UENUM(BlueprintType)
 enum class ELLMModel : uint8
 {
-    Claude37SonnetThinking  UMETA(DisplayName = "Claude 3.7 Sonnet Thinking"),
-    Claude37Sonnet         UMETA(DisplayName = "Claude 3.7 Sonnet"),
+    Claude4SonnetThinking  UMETA(DisplayName = "Claude 4 Sonnet Thinking"),
+    Claude4Sonnet         UMETA(DisplayName = "Claude 4 Sonnet"),
     Gemini25Pro            UMETA(DisplayName = "Gemini 2.5 Pro"),
     GPT41                  UMETA(DisplayName = "GPT 4.1"),
     OpenAIO3High           UMETA(DisplayName = "Open AI O3 High"),
@@ -602,6 +602,10 @@ struct SCENE_GENIE_API FLLMModelConfig
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LLM")
     int32 MaxTokens = 4096;
 
+    /** Thinking budget for Anthropic thinking models (only used for thinking models) */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LLM")
+    int32 ThinkingBudget = 5000;
+
     FLLMModelConfig() {}
 
     FLLMModelConfig(
@@ -612,7 +616,8 @@ struct SCENE_GENIE_API FLLMModelConfig
         const FString& InApiEndpoint,
         float InTemperature = 0.7f,
         float InTopP = 0.95f,
-        int32 InMaxTokens = 4096)
+        int32 InMaxTokens = 4096,
+        int32 InThinkingBudget = 5000)
         : Model(InModel)
         , Provider(InProvider)
         , ModelId(InModelId)
@@ -621,6 +626,7 @@ struct SCENE_GENIE_API FLLMModelConfig
         , Temperature(InTemperature)
         , TopP(InTopP)
         , MaxTokens(InMaxTokens)
+        , ThinkingBudget(InThinkingBudget)
     {
     }
 
@@ -781,6 +787,63 @@ struct SCENE_GENIE_API FSceneGeniePerformanceState
 };
 
 /**
+ * Information about a selected actor
+ */
+USTRUCT(BlueprintType)
+struct SCENE_GENIE_API FSceneGenieSelectedActorInfo
+{
+    GENERATED_BODY()
+
+    /** Actor name/label */
+    UPROPERTY(BlueprintReadWrite, Category = "Selected Actor")
+    FString Name;
+
+    /** Actor class type */
+    UPROPERTY(BlueprintReadWrite, Category = "Selected Actor")
+    FString Type;
+
+    /** Actor position */
+    UPROPERTY(BlueprintReadWrite, Category = "Selected Actor")
+    FVector Position = FVector::ZeroVector;
+
+    /** Actor bounds min */
+    UPROPERTY(BlueprintReadWrite, Category = "Selected Actor")
+    FVector BoundsMin = FVector::ZeroVector;
+
+    /** Actor bounds max */
+    UPROPERTY(BlueprintReadWrite, Category = "Selected Actor")
+    FVector BoundsMax = FVector::ZeroVector;
+
+    /** Convert to JSON */
+    TSharedPtr<FJsonObject> ToJson() const
+    {
+        TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
+        JsonObject->SetStringField("name", Name);
+        JsonObject->SetStringField("type", Type);
+        
+        TSharedPtr<FJsonObject> PosObj = MakeShared<FJsonObject>();
+        PosObj->SetNumberField("x", Position.X);
+        PosObj->SetNumberField("y", Position.Y);
+        PosObj->SetNumberField("z", Position.Z);
+        JsonObject->SetObjectField("position", PosObj);
+        
+        TSharedPtr<FJsonObject> BoundsMinObj = MakeShared<FJsonObject>();
+        BoundsMinObj->SetNumberField("x", BoundsMin.X);
+        BoundsMinObj->SetNumberField("y", BoundsMin.Y);
+        BoundsMinObj->SetNumberField("z", BoundsMin.Z);
+        JsonObject->SetObjectField("boundsMin", BoundsMinObj);
+        
+        TSharedPtr<FJsonObject> BoundsMaxObj = MakeShared<FJsonObject>();
+        BoundsMaxObj->SetNumberField("x", BoundsMax.X);
+        BoundsMaxObj->SetNumberField("y", BoundsMax.Y);
+        BoundsMaxObj->SetNumberField("z", BoundsMax.Z);
+        JsonObject->SetObjectField("boundsMax", BoundsMaxObj);
+        
+        return JsonObject;
+    }
+};
+
+/**
  * Structure for scene context information
  */
 USTRUCT(BlueprintType)
@@ -800,29 +863,9 @@ struct SCENE_GENIE_API FSceneGenieContext
     UPROPERTY(BlueprintReadWrite, Category = "Context")
     FVector CameraUp = FVector::UpVector;
 
-    /** Selected actor name */
+    /** Information about all selected actors */
     UPROPERTY(BlueprintReadWrite, Category = "Context")
-    FString SelectedActorName;
-
-    /** Selected actor class type */
-    UPROPERTY(BlueprintReadWrite, Category = "Context")
-    FString SelectedActorType;
-
-    /** Selected actor position */
-    UPROPERTY(BlueprintReadWrite, Category = "Context")
-    FVector SelectedActorPosition = FVector::ZeroVector;
-
-    /** Selected actor bounds min */
-    UPROPERTY(BlueprintReadWrite, Category = "Context")
-    FVector SelectedActorBoundsMin = FVector::ZeroVector;
-
-    /** Selected actor bounds max */
-    UPROPERTY(BlueprintReadWrite, Category = "Context")
-    FVector SelectedActorBoundsMax = FVector::ZeroVector;
-
-    /** Whether an actor is selected */
-    UPROPERTY(BlueprintReadWrite, Category = "Context")
-    bool bHasSelectedActor = false;
+    TArray<FSceneGenieSelectedActorInfo> SelectedActors;
 
     /** Whether landscape exists in the level */
     UPROPERTY(BlueprintReadWrite, Category = "Context")
@@ -839,10 +882,6 @@ struct SCENE_GENIE_API FSceneGenieContext
     /** World bounds of the current level */
     UPROPERTY(BlueprintReadWrite, Category = "Context")
     FVector WorldBoundsMax = FVector::ZeroVector;
-
-    /** Previously placed assets in this session (for relative placement) */
-    UPROPERTY(BlueprintReadWrite, Category = "Context")
-    TArray<FString> PlacedAssetIds;
 
     /** Enhanced scene composition information */
     UPROPERTY(BlueprintReadWrite, Category = "Context")
@@ -901,7 +940,7 @@ public:
     static void Initialize();
 
     /** Generate unified system prompt for all LLM providers */
-    static FString GenerateSystemPrompt();
+    static FString GenerateSystemPrompt(const FSceneGenieContext& Context);
 
     /** Get all available LLM models */
     static const TArray<FLLMModelConfig>& GetAvailableModels();

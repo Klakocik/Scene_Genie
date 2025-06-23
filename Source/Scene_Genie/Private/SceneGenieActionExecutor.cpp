@@ -77,6 +77,10 @@ bool USceneGenieActionExecutor::ExecuteAction(
     {
         return ExecuteDistributeInBounds(Action, World, AvailableAssets, PlacedActors, OutMessage);
     }
+    else if (ActionLower == TEXT("delete_asset"))
+    {
+        return ExecuteDeleteAsset(Action, PlacedActors, OutMessage);
+    }
     else
     {
         OutMessage = FString::Printf(TEXT("Unknown action: %s"), *Action.ActionName);
@@ -142,7 +146,6 @@ bool USceneGenieActionExecutor::ExecutePlaceAsset(
     FString LocationStr = Action.Parameters.FindRef(TEXT("location"));
     FString RotationStr = Action.Parameters.FindRef(TEXT("rotation"));
     FString ScaleStr = Action.Parameters.FindRef(TEXT("scale"));
-    FString AssetId = Action.Parameters.FindRef(TEXT("asset_id"));
 
     if (AssetPath.IsEmpty())
     {
@@ -166,7 +169,27 @@ bool USceneGenieActionExecutor::ExecutePlaceAsset(
     }
 
     AActor* SpawnedActor = nullptr;
-    FString AssetName = FPaths::GetBaseFilename(AssetPath);
+    FString BaseAssetName = FPaths::GetBaseFilename(AssetPath);
+    
+    // Generate unique actor name by checking existing actors in the world
+    FString UniqueActorName = BaseAssetName;
+    int32 Counter = 1;
+    
+    // Check if an actor with this name already exists
+    TArray<AActor*> AllActors;
+    for (TActorIterator<AActor> It(World); It; ++It)
+    {
+        AActor* ExistingActor = *It;
+        if (ExistingActor && ExistingActor->GetActorLabel() == UniqueActorName)
+        {
+            // Name exists, try with number suffix
+            UniqueActorName = FString::Printf(TEXT("%s%d"), *BaseAssetName, Counter);
+            Counter++;
+            
+            // Reset iterator to check from beginning with new name
+            It.Reset();
+        }
+    }
 
     // Spawn based on asset type
     if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(LoadedAsset))
@@ -176,7 +199,7 @@ bool USceneGenieActionExecutor::ExecutePlaceAsset(
         {
             StaticMeshActor->GetStaticMeshComponent()->SetStaticMesh(StaticMesh);
             StaticMeshActor->SetActorScale3D(Scale);
-            StaticMeshActor->SetActorLabel(AssetName);
+            StaticMeshActor->SetActorLabel(UniqueActorName);
             SpawnedActor = StaticMeshActor;
         }
     }
@@ -187,7 +210,7 @@ bool USceneGenieActionExecutor::ExecutePlaceAsset(
         {
             SkeletalMeshActor->GetSkeletalMeshComponent()->SetSkeletalMesh(SkeletalMesh);
             SkeletalMeshActor->SetActorScale3D(Scale);
-            SkeletalMeshActor->SetActorLabel(AssetName);
+            SkeletalMeshActor->SetActorLabel(UniqueActorName);
             SpawnedActor = SkeletalMeshActor;
         }
     }
@@ -199,7 +222,7 @@ bool USceneGenieActionExecutor::ExecutePlaceAsset(
             if (SpawnedActor)
             {
                 SpawnedActor->SetActorScale3D(Scale);
-                SpawnedActor->SetActorLabel(AssetName);
+                SpawnedActor->SetActorLabel(UniqueActorName);
             }
         }
     }
@@ -209,20 +232,17 @@ bool USceneGenieActionExecutor::ExecutePlaceAsset(
         if (SpawnedActor)
         {
             SpawnedActor->SetActorScale3D(Scale);
-            SpawnedActor->SetActorLabel(AssetName);
+            SpawnedActor->SetActorLabel(UniqueActorName);
         }
     }
 
     if (SpawnedActor)
     {
-        // Store the actor with its ID if provided
-        if (!AssetId.IsEmpty())
-        {
-            PlacedActors.Add(AssetId, SpawnedActor);
-        }
+        // Store the actor with its unique name
+        PlacedActors.Add(UniqueActorName, SpawnedActor);
 
         OutMessage = FString::Printf(TEXT("✅ Placed %s at location (%.0f, %.0f, %.0f)"), 
-            *AssetName, Location.X, Location.Y, Location.Z);
+            *UniqueActorName, Location.X, Location.Y, Location.Z);
         
         // Select the newly placed actor
         GEditor->SelectActor(SpawnedActor, true, true);
@@ -249,10 +269,9 @@ bool USceneGenieActionExecutor::ExecuteRotateAsset(
         return false;
     }
 
-    AActor** FoundActor = PlacedActors.Find(AssetId);
-    if (!FoundActor || !*FoundActor)
+    AActor* ActorToRotate = GetActorByIdOrSelected(AssetId, PlacedActors, OutMessage);
+    if (!ActorToRotate)
     {
-        OutMessage = FString::Printf(TEXT("Actor not found with ID: %s"), *AssetId);
         return false;
     }
 
@@ -261,15 +280,15 @@ bool USceneGenieActionExecutor::ExecuteRotateAsset(
 
     if (bRelative)
     {
-        (*FoundActor)->AddActorWorldRotation(NewRotation);
+        ActorToRotate->AddActorWorldRotation(NewRotation);
     }
     else
     {
-        (*FoundActor)->SetActorRotation(NewRotation);
+        ActorToRotate->SetActorRotation(NewRotation);
     }
 
     OutMessage = FString::Printf(TEXT("✅ Rotated %s to (Pitch: %.1f, Yaw: %.1f, Roll: %.1f)"), 
-        *(*FoundActor)->GetActorLabel(), NewRotation.Pitch, NewRotation.Yaw, NewRotation.Roll);
+        *ActorToRotate->GetActorLabel(), NewRotation.Pitch, NewRotation.Yaw, NewRotation.Roll);
     
     return true;
 }
@@ -288,18 +307,17 @@ bool USceneGenieActionExecutor::ExecuteSetScale(
         return false;
     }
 
-    AActor** FoundActor = PlacedActors.Find(AssetId);
-    if (!FoundActor || !*FoundActor)
+    AActor* ActorToScale = GetActorByIdOrSelected(AssetId, PlacedActors, OutMessage);
+    if (!ActorToScale)
     {
-        OutMessage = FString::Printf(TEXT("Actor not found with ID: %s"), *AssetId);
         return false;
     }
 
     FVector NewScale = ParseVector(ScaleStr);
-    (*FoundActor)->SetActorScale3D(NewScale);
+    ActorToScale->SetActorScale3D(NewScale);
 
     OutMessage = FString::Printf(TEXT("✅ Scaled %s to (%.1f, %.1f, %.1f)"), 
-        *(*FoundActor)->GetActorLabel(), NewScale.X, NewScale.Y, NewScale.Z);
+        *ActorToScale->GetActorLabel(), NewScale.X, NewScale.Y, NewScale.Z);
     
     return true;
 }
@@ -314,7 +332,6 @@ bool USceneGenieActionExecutor::ExecuteAddLighting(
     FString LocationStr = Action.Parameters.FindRef(TEXT("location"));
     FString IntensityStr = Action.Parameters.FindRef(TEXT("intensity"));
     FString ColorStr = Action.Parameters.FindRef(TEXT("color"));
-    FString LightId = Action.Parameters.FindRef(TEXT("light_id"));
 
     if (LightType.IsEmpty() || LocationStr.IsEmpty())
     {
@@ -385,10 +402,8 @@ bool USceneGenieActionExecutor::ExecuteAddLighting(
 
     if (LightActor)
     {
-        if (!LightId.IsEmpty())
-        {
-            PlacedActors.Add(LightId, LightActor);
-        }
+        // Store the light actor with its label
+        PlacedActors.Add(LightActor->GetActorLabel(), LightActor);
 
         OutMessage = FString::Printf(TEXT("✅ Added %s light at (%.0f, %.0f, %.0f) with intensity %.0f"), 
             *LightType, Location.X, Location.Y, Location.Z, Intensity);
@@ -417,14 +432,11 @@ bool USceneGenieActionExecutor::ExecuteAlignToSurface(
         return false;
     }
 
-    AActor** FoundActor = PlacedActors.Find(AssetId);
-    if (!FoundActor || !*FoundActor)
+    AActor* Actor = GetActorByIdOrSelected(AssetId, PlacedActors, OutMessage);
+    if (!Actor)
     {
-        OutMessage = FString::Printf(TEXT("Actor not found with ID: %s"), *AssetId);
         return false;
     }
-
-    AActor* Actor = *FoundActor;
     FVector TraceDirection = TraceDirectionStr.IsEmpty() ? FVector(0, 0, -1) : ParseVector(TraceDirectionStr);
     float Offset = OffsetStr.IsEmpty() ? 0.0f : FCString::Atof(*OffsetStr);
 
@@ -471,10 +483,9 @@ bool USceneGenieActionExecutor::ExecuteApplyMaterial(
         return false;
     }
 
-    AActor** FoundActor = PlacedActors.Find(AssetId);
-    if (!FoundActor || !*FoundActor)
+    AActor* Actor = GetActorByIdOrSelected(AssetId, PlacedActors, OutMessage);
+    if (!Actor)
     {
-        OutMessage = FString::Printf(TEXT("Actor not found with ID: %s"), *AssetId);
         return false;
     }
 
@@ -491,7 +502,6 @@ bool USceneGenieActionExecutor::ExecuteApplyMaterial(
     }
 
     // Find mesh component
-    AActor* Actor = *FoundActor;
     UStaticMeshComponent* StaticMeshComp = Actor->FindComponentByClass<UStaticMeshComponent>();
     
     if (StaticMeshComp)
@@ -553,10 +563,11 @@ bool USceneGenieActionExecutor::ExecuteGroupAssets(
     TArray<AActor*> ActorsToGroup;
     for (const FString& AssetId : AssetIds)
     {
-        AActor** FoundActor = PlacedActors.Find(AssetId);
-        if (FoundActor && *FoundActor)
+        FString ErrorMsg;
+        AActor* Actor = GetActorByIdOrSelected(AssetId, PlacedActors, ErrorMsg);
+        if (Actor)
         {
-            ActorsToGroup.Add(*FoundActor);
+            ActorsToGroup.Add(Actor);
         }
     }
 
@@ -650,6 +661,7 @@ bool USceneGenieActionExecutor::ExecuteDistributeInBounds(
     }
 
     int32 PlacedCount = 0;
+    TArray<FString> PlacedActorNames; // Track names of placed actors for alignment
 
     if (Pattern == TEXT("grid"))
     {
@@ -674,20 +686,35 @@ bool USceneGenieActionExecutor::ExecuteDistributeInBounds(
             PlaceAction.Parameters.Add(TEXT("asset_path"), AssetPaths[i % AssetPaths.Num()]);
             PlaceAction.Parameters.Add(TEXT("location"), FString::Printf(TEXT("{\"x\":%.1f,\"y\":%.1f,\"z\":%.1f}"), 
                 Location.X, Location.Y, Location.Z));
-            PlaceAction.Parameters.Add(TEXT("asset_id"), FString::Printf(TEXT("distributed_%d"), i));
 
             FString PlaceMessage;
+            int32 PrevActorCount = PlacedActors.Num();
             if (ExecutePlaceAsset(PlaceAction, World, AvailableAssets, PlacedActors, PlaceMessage))
             {
                 PlacedCount++;
-
-                // Align to surface if requested
-                if (bAlignToSurface)
+                
+                // Find the newly placed actor by checking which actor was added
+                if (PlacedActors.Num() > PrevActorCount)
                 {
-                    FSceneGenieAction AlignAction(TEXT("align_to_surface"));
-                    AlignAction.Parameters.Add(TEXT("asset_id"), FString::Printf(TEXT("distributed_%d"), i));
-                    FString AlignMessage;
-                    ExecuteAlignToSurface(AlignAction, World, PlacedActors, AlignMessage);
+                    FString NewActorName;
+                    for (const auto& Pair : PlacedActors)
+                    {
+                        if (!PlacedActorNames.Contains(Pair.Key))
+                        {
+                            NewActorName = Pair.Key;
+                            PlacedActorNames.Add(NewActorName);
+                            break;
+                        }
+                    }
+                    
+                    // Align to surface if requested
+                    if (bAlignToSurface && !NewActorName.IsEmpty())
+                    {
+                        FSceneGenieAction AlignAction(TEXT("align_to_surface"));
+                        AlignAction.Parameters.Add(TEXT("asset_id"), NewActorName);
+                        FString AlignMessage;
+                        ExecuteAlignToSurface(AlignAction, World, PlacedActors, AlignMessage);
+                    }
                 }
             }
         }
@@ -707,20 +734,35 @@ bool USceneGenieActionExecutor::ExecuteDistributeInBounds(
             PlaceAction.Parameters.Add(TEXT("asset_path"), AssetPaths[FMath::RandRange(0, AssetPaths.Num() - 1)]);
             PlaceAction.Parameters.Add(TEXT("location"), FString::Printf(TEXT("{\"x\":%.1f,\"y\":%.1f,\"z\":%.1f}"), 
                 Location.X, Location.Y, Location.Z));
-            PlaceAction.Parameters.Add(TEXT("asset_id"), FString::Printf(TEXT("distributed_%d"), i));
 
             FString PlaceMessage;
+            int32 PrevActorCount = PlacedActors.Num();
             if (ExecutePlaceAsset(PlaceAction, World, AvailableAssets, PlacedActors, PlaceMessage))
             {
                 PlacedCount++;
-
-                // Align to surface if requested
-                if (bAlignToSurface)
+                
+                // Find the newly placed actor
+                if (PlacedActors.Num() > PrevActorCount)
                 {
-                    FSceneGenieAction AlignAction(TEXT("align_to_surface"));
-                    AlignAction.Parameters.Add(TEXT("asset_id"), FString::Printf(TEXT("distributed_%d"), i));
-                    FString AlignMessage;
-                    ExecuteAlignToSurface(AlignAction, World, PlacedActors, AlignMessage);
+                    FString NewActorName;
+                    for (const auto& Pair : PlacedActors)
+                    {
+                        if (!PlacedActorNames.Contains(Pair.Key))
+                        {
+                            NewActorName = Pair.Key;
+                            PlacedActorNames.Add(NewActorName);
+                            break;
+                        }
+                    }
+                    
+                    // Align to surface if requested
+                    if (bAlignToSurface && !NewActorName.IsEmpty())
+                    {
+                        FSceneGenieAction AlignAction(TEXT("align_to_surface"));
+                        AlignAction.Parameters.Add(TEXT("asset_id"), NewActorName);
+                        FString AlignMessage;
+                        ExecuteAlignToSurface(AlignAction, World, PlacedActors, AlignMessage);
+                    }
                 }
             }
         }
@@ -745,20 +787,35 @@ bool USceneGenieActionExecutor::ExecuteDistributeInBounds(
             PlaceAction.Parameters.Add(TEXT("asset_path"), AssetPaths[i % AssetPaths.Num()]);
             PlaceAction.Parameters.Add(TEXT("location"), FString::Printf(TEXT("{\"x\":%.1f,\"y\":%.1f,\"z\":%.1f}"), 
                 Location.X, Location.Y, Location.Z));
-            PlaceAction.Parameters.Add(TEXT("asset_id"), FString::Printf(TEXT("distributed_%d"), i));
 
             FString PlaceMessage;
+            int32 PrevActorCount = PlacedActors.Num();
             if (ExecutePlaceAsset(PlaceAction, World, AvailableAssets, PlacedActors, PlaceMessage))
             {
                 PlacedCount++;
-
-                // Align to surface if requested
-                if (bAlignToSurface)
+                
+                // Find the newly placed actor
+                if (PlacedActors.Num() > PrevActorCount)
                 {
-                    FSceneGenieAction AlignAction(TEXT("align_to_surface"));
-                    AlignAction.Parameters.Add(TEXT("asset_id"), FString::Printf(TEXT("distributed_%d"), i));
-                    FString AlignMessage;
-                    ExecuteAlignToSurface(AlignAction, World, PlacedActors, AlignMessage);
+                    FString NewActorName;
+                    for (const auto& Pair : PlacedActors)
+                    {
+                        if (!PlacedActorNames.Contains(Pair.Key))
+                        {
+                            NewActorName = Pair.Key;
+                            PlacedActorNames.Add(NewActorName);
+                            break;
+                        }
+                    }
+                    
+                    // Align to surface if requested
+                    if (bAlignToSurface && !NewActorName.IsEmpty())
+                    {
+                        FSceneGenieAction AlignAction(TEXT("align_to_surface"));
+                        AlignAction.Parameters.Add(TEXT("asset_id"), NewActorName);
+                        FString AlignMessage;
+                        ExecuteAlignToSurface(AlignAction, World, PlacedActors, AlignMessage);
+                    }
                 }
             }
         }
@@ -766,6 +823,39 @@ bool USceneGenieActionExecutor::ExecuteDistributeInBounds(
 
     OutMessage = FString::Printf(TEXT("✅ Distributed %d assets in %s pattern"), PlacedCount, *Pattern);
     return PlacedCount > 0;
+}
+
+bool USceneGenieActionExecutor::ExecuteDeleteAsset(
+    const FSceneGenieAction& Action,
+    TMap<FString, AActor*>& PlacedActors,
+    FString& OutMessage)
+{
+    FString AssetId = Action.Parameters.FindRef(TEXT("asset_id"));
+    
+    if (AssetId.IsEmpty())
+    {
+        OutMessage = TEXT("Missing asset_id parameter");
+        return false;
+    }
+
+    AActor* ActorToDelete = GetActorByIdOrSelected(AssetId, PlacedActors, OutMessage);
+    if (!ActorToDelete)
+    {
+        return false;
+    }
+
+    FString ActorLabel = ActorToDelete->GetActorLabel();
+    
+    // Remove from PlacedActors map
+    PlacedActors.RemoveAll([ActorToDelete](const TPair<FString, AActor*>& Pair) {
+        return Pair.Value == ActorToDelete;
+    });
+    
+    // Destroy the actor
+    ActorToDelete->Destroy();
+    
+    OutMessage = FString::Printf(TEXT("✅ Deleted %s"), *ActorLabel);
+    return true;
 }
 
 // Helper function implementations
@@ -836,5 +926,51 @@ TSharedPtr<FSceneGenieAssetData> USceneGenieActionExecutor::FindAssetByPath(
             return Asset;
         }
     }
+    return nullptr;
+}
+
+AActor* USceneGenieActionExecutor::GetActorByIdOrSelected(
+    const FString& AssetId,
+    const TMap<FString, AActor*>& PlacedActors,
+    FString& OutErrorMessage)
+{
+    // Check if we should use the selected actor by name
+    TArray<AActor*> SelectedActors;
+    GEditor->GetSelectedActors()->GetSelectedObjects<AActor>(SelectedActors);
+    
+    // First check if AssetId matches any selected actor's name
+    for (AActor* SelectedActor : SelectedActors)
+    {
+        if (SelectedActor && SelectedActor->GetActorLabel() == AssetId)
+        {
+            return SelectedActor;
+        }
+    }
+    
+    // Also check if user is referring to "selected" and we have exactly one selected actor
+    if (AssetId.ToLower() == TEXT("selected") && SelectedActors.Num() == 1)
+    {
+        return SelectedActors[0];
+    }
+    
+    // Check placed actors map
+    AActor* const* FoundActor = PlacedActors.Find(AssetId);
+    if (FoundActor && *FoundActor)
+    {
+        return *FoundActor;
+    }
+    
+    // If not found, generate appropriate error message
+    if (AssetId.ToLower() == TEXT("selected"))
+    {
+        OutErrorMessage = SelectedActors.Num() == 0 ? 
+            TEXT("No actor is currently selected") : 
+            TEXT("Multiple actors selected. Please specify which one by name.");
+    }
+    else
+    {
+        OutErrorMessage = FString::Printf(TEXT("Actor not found: %s"), *AssetId);
+    }
+    
     return nullptr;
 } 
