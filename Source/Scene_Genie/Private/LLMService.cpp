@@ -583,8 +583,7 @@ FString ULLMService::GenerateSystemPrompt(const FSceneGenieContext& Context)
         TEXT("- semanticInfo: {usageContext (Indoor/Outdoor/Both), tags[], theme, humanScaleReference, relatedAssets[], usageHint}\n")
         TEXT("- performanceMetrics: {vertexCount, triangleCount, drawCalls, textureMemoryKB, lodCount, lodTriangleCounts[]}\n")
         TEXT("- Additional type-specific properties (materials, bones, components, etc.)\n\n")
-        TEXT("AVAILABLE ACTIONS:\n"),
-        *ContextInfo
+        TEXT("AVAILABLE ACTIONS:\n")
         TEXT("1. place_asset\n")
         TEXT("   - asset_path: string (use 'path' from asset data)\n")
         TEXT("   - location: {x: float, y: float, z: float}\n")
@@ -689,7 +688,8 @@ FString ULLMService::GenerateSystemPrompt(const FSceneGenieContext& Context)
         TEXT("    }\n")
         TEXT("  }\n")
         TEXT("]\n\n")
-        TEXT("REMEMBER: Output ONLY the JSON array. Nothing else.")
+        TEXT("REMEMBER: Output ONLY the JSON array. Nothing else."),
+        *ContextInfo
     );
 }
 

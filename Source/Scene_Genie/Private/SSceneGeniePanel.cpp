@@ -488,10 +488,10 @@ FReply SSceneGeniePanel::OnSendClicked()
 		}
 	}
 	UE_LOG(LogTemp, Log, TEXT("Scene Context - Camera Position: %s"), *SceneContext.CameraPosition.ToString());
-	UE_LOG(LogTemp, Log, TEXT("Scene Context - Has Selected Actor: %s"), SceneContext.bHasSelectedActor ? TEXT("true") : TEXT("false"));
-	if (SceneContext.bHasSelectedActor)
+	UE_LOG(LogTemp, Log, TEXT("Scene Context - Selected Actors Count: %d"), SceneContext.SelectedActors.Num());
+	for (const FSceneGenieSelectedActorInfo& SelectedActor : SceneContext.SelectedActors)
 	{
-		UE_LOG(LogTemp, Log, TEXT("Scene Context - Selected Actor: %s (%s)"), *SceneContext.SelectedActorName, *SceneContext.SelectedActorType);
+		UE_LOG(LogTemp, Log, TEXT("Scene Context - Selected Actor: %s (%s)"), *SelectedActor.Name, *SelectedActor.Type);
 	}
 	UE_LOG(LogTemp, Log, TEXT("Scene Context - Has Landscape: %s"), SceneContext.bHasLandscape ? TEXT("true") : TEXT("false"));
 	UE_LOG(LogTemp, Log, TEXT("=== END FULL LLM PROMPT ==="));

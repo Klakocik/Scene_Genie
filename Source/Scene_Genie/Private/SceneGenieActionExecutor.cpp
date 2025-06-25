@@ -29,6 +29,7 @@
 #include "Engine/Blueprint.h"
 #include "CollisionQueryParams.h"
 #include "DrawDebugHelpers.h"
+#include "EngineUtils.h"
 
 bool USceneGenieActionExecutor::ExecuteAction(
     const FSceneGenieAction& Action,
@@ -176,18 +177,21 @@ bool USceneGenieActionExecutor::ExecutePlaceAsset(
     int32 Counter = 1;
     
     // Check if an actor with this name already exists
-    TArray<AActor*> AllActors;
-    for (TActorIterator<AActor> It(World); It; ++It)
+    bool bNameExists = true;
+    while (bNameExists)
     {
-        AActor* ExistingActor = *It;
-        if (ExistingActor && ExistingActor->GetActorLabel() == UniqueActorName)
+        bNameExists = false;
+        for (TActorIterator<AActor> It(World); It; ++It)
         {
-            // Name exists, try with number suffix
-            UniqueActorName = FString::Printf(TEXT("%s%d"), *BaseAssetName, Counter);
-            Counter++;
-            
-            // Reset iterator to check from beginning with new name
-            It.Reset();
+            AActor* ExistingActor = *It;
+            if (ExistingActor && ExistingActor->GetActorLabel() == UniqueActorName)
+            {
+                // Name exists, try with number suffix
+                UniqueActorName = FString::Printf(TEXT("%s%d"), *BaseAssetName, Counter);
+                Counter++;
+                bNameExists = true;
+                break; // Exit this loop and start checking the new name
+            }
         }
     }
 
@@ -847,9 +851,13 @@ bool USceneGenieActionExecutor::ExecuteDeleteAsset(
     FString ActorLabel = ActorToDelete->GetActorLabel();
     
     // Remove from PlacedActors map
-    PlacedActors.RemoveAll([ActorToDelete](const TPair<FString, AActor*>& Pair) {
-        return Pair.Value == ActorToDelete;
-    });
+    for (auto It = PlacedActors.CreateIterator(); It; ++It)
+    {
+        if (It.Value() == ActorToDelete)
+        {
+            It.RemoveCurrent();
+        }
+    }
     
     // Destroy the actor
     ActorToDelete->Destroy();
