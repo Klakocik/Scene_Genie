@@ -519,6 +519,12 @@ public:
 	/** Generate thumbnail using Content Browser's thumbnail system */
 	static FString GenerateContentBrowserThumbnail(const FAssetData& AssetData);
 	
+	/** Generate thumbnail for static mesh */
+	static FString GenerateStaticMeshThumbnail(class UStaticMesh* StaticMesh);
+	
+	/** Generate thumbnail for skeletal mesh */
+	static FString GenerateSkeletalMeshThumbnail(class USkeletalMesh* SkeletalMesh);
+	
 	/** Convert pixel array to Base64 encoded PNG */
 	static FString ConvertPixelsToBase64(const TArray<FColor>& PixelData, int32 Width, int32 Height);
 	

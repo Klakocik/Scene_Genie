@@ -31,6 +31,20 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/Canvas.h"
 #include "AssetThumbnail.h"
+#include "ObjectTools.h"
+#include "ThumbnailRendering/ThumbnailManager.h"
+#include "ThumbnailRendering/SceneThumbnailInfo.h"
+#include "EngineUtils.h"
+#include "Components/SceneCaptureComponent2D.h"
+#include "Engine/SceneCapture2D.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Engine/DirectionalLight.h"
+#include "Components/SkyLightComponent.h"
+#include "Engine/SkyLight.h"
+#include "GameFramework/Actor.h"
+#include "Engine/World.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 
 #define LOCTEXT_NAMESPACE "SceneGenieAssetProcessor"
 
@@ -819,31 +833,38 @@ FString USceneGenieAssetProcessor::GenerateAssetThumbnail(const FAssetData& Asse
 
 FString USceneGenieAssetProcessor::GenerateContentBrowserThumbnail(const FAssetData& AssetData)
 {
-    // Use FAssetThumbnailPool directly for UE 5.6 compatibility
-    constexpr uint32 ThumbnailSize = 256;
+    // Use proper UE 5.6 API for thumbnail generation
+    constexpr uint32 ThumbnailSize = 128;
     
-    // Create thumbnail pool directly
-    TSharedPtr<FAssetThumbnailPool> ThumbnailPool = MakeShared<FAssetThumbnailPool>(1024);
-    if (!ThumbnailPool.IsValid())
+    // Get the asset object
+    UObject* AssetObject = AssetData.GetAsset();
+    if (!AssetObject)
     {
-        UE_LOG(LogTemp, Warning, TEXT("GenerateContentBrowserThumbnail: Failed to create thumbnail pool"));
+        UE_LOG(LogTemp, Warning, TEXT("GenerateContentBrowserThumbnail: Failed to load asset object"));
         return FString();
     }
     
-    // Create asset thumbnail using the correct UE 5.6 API
-    // FAssetThumbnail constructor: FAssetThumbnail(const FAssetData&, uint32, uint32, const TSharedPtr<FAssetThumbnailPool>&)
-    TSharedPtr<FAssetThumbnail> AssetThumbnail = MakeShared<FAssetThumbnail>(AssetData, ThumbnailSize, ThumbnailSize, ThumbnailPool);
-    if (!AssetThumbnail.IsValid())
+    // Try to use the object's thumbnail directly if it's a texture
+    if (UTexture2D* Texture2D = Cast<UTexture2D>(AssetObject))
     {
-        UE_LOG(LogTemp, Warning, TEXT("GenerateContentBrowserThumbnail: Failed to create asset thumbnail"));
-        return FString();
+        return GenerateTextureDirectThumbnail(Texture2D);
     }
     
-    // In UE 5.6, thumbnail rendering works differently and is more complex
-    // The direct texture access methods are no longer available
-    // For now, we'll fall back to other thumbnail generation methods
-    UE_LOG(LogTemp, VeryVerbose, TEXT("GenerateContentBrowserThumbnail: UE 5.6 thumbnail rendering requires different approach, falling back"));
-    return FString();
+    // For static meshes, render them to get a proper thumbnail
+    if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(AssetObject))
+    {
+        return GenerateStaticMeshThumbnail(StaticMesh);
+    }
+    
+    // For skeletal meshes
+    if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(AssetObject))
+    {
+        return GenerateSkeletalMeshThumbnail(SkeletalMesh);
+    }
+    
+    // For other asset types, use fallback
+    UE_LOG(LogTemp, VeryVerbose, TEXT("GenerateContentBrowserThumbnail: Using fallback for asset type %s"), *AssetObject->GetClass()->GetName());
+    return GenerateFallbackThumbnail(AssetData);
 }
 
 FString USceneGenieAssetProcessor::GenerateTextureDirectThumbnail(UTexture2D* Texture)
@@ -853,7 +874,7 @@ FString USceneGenieAssetProcessor::GenerateTextureDirectThumbnail(UTexture2D* Te
         return FString();
     }
 
-    constexpr int32 ThumbnailSize = 256;
+    constexpr int32 ThumbnailSize = 128; // Smaller size like Content Browser
     
     // Get the first mip level
     if (Texture->GetPlatformData()->Mips.Num() == 0)
@@ -879,20 +900,66 @@ FString USceneGenieAssetProcessor::GenerateTextureDirectThumbnail(UTexture2D* Te
     TArray<FColor> ThumbnailData;
     ThumbnailData.SetNum(ThumbnailSize * ThumbnailSize);
 
-    // Simple nearest neighbor scaling
+    // Improved bilinear scaling for better quality
+    float XScale = (float)OriginalWidth / ThumbnailSize;
+    float YScale = (float)OriginalHeight / ThumbnailSize;
+    
     for (int32 Y = 0; Y < ThumbnailSize; ++Y)
     {
         for (int32 X = 0; X < ThumbnailSize; ++X)
         {
-            // Map thumbnail coordinates to original texture coordinates
-            int32 SourceX = FMath::Clamp((X * OriginalWidth) / ThumbnailSize, 0, OriginalWidth - 1);
-            int32 SourceY = FMath::Clamp((Y * OriginalHeight) / ThumbnailSize, 0, OriginalHeight - 1);
+            // Calculate source coordinates with subpixel precision
+            float SourceX = X * XScale;
+            float SourceY = Y * YScale;
             
-            // Get pixel from source (assuming BGRA format)
-            const uint8* SourcePixel = static_cast<const uint8*>(MipData) + (SourceY * OriginalWidth + SourceX) * 4;
+            // Get integer parts
+            int32 X0 = FMath::FloorToInt(SourceX);
+            int32 Y0 = FMath::FloorToInt(SourceY);
+            int32 X1 = FMath::Min(X0 + 1, OriginalWidth - 1);
+            int32 Y1 = FMath::Min(Y0 + 1, OriginalHeight - 1);
             
-            // Set pixel in thumbnail (convert BGRA to FColor)
-            ThumbnailData[Y * ThumbnailSize + X] = FColor(SourcePixel[2], SourcePixel[1], SourcePixel[0], SourcePixel[3]);
+            // Get fractional parts
+            float FracX = SourceX - X0;
+            float FracY = SourceY - Y0;
+            
+            // Clamp coordinates
+            X0 = FMath::Clamp(X0, 0, OriginalWidth - 1);
+            Y0 = FMath::Clamp(Y0, 0, OriginalHeight - 1);
+            
+            // Get four neighboring pixels (assuming BGRA format)
+            const uint8* P00 = static_cast<const uint8*>(MipData) + (Y0 * OriginalWidth + X0) * 4;
+            const uint8* P10 = static_cast<const uint8*>(MipData) + (Y0 * OriginalWidth + X1) * 4;
+            const uint8* P01 = static_cast<const uint8*>(MipData) + (Y1 * OriginalWidth + X0) * 4;
+            const uint8* P11 = static_cast<const uint8*>(MipData) + (Y1 * OriginalWidth + X1) * 4;
+            
+            // Bilinear interpolation
+            uint8 B = FMath::RoundToInt(
+                (1 - FracX) * (1 - FracY) * P00[0] +
+                FracX * (1 - FracY) * P10[0] +
+                (1 - FracX) * FracY * P01[0] +
+                FracX * FracY * P11[0]
+            );
+            uint8 G = FMath::RoundToInt(
+                (1 - FracX) * (1 - FracY) * P00[1] +
+                FracX * (1 - FracY) * P10[1] +
+                (1 - FracX) * FracY * P01[1] +
+                FracX * FracY * P11[1]
+            );
+            uint8 R = FMath::RoundToInt(
+                (1 - FracX) * (1 - FracY) * P00[2] +
+                FracX * (1 - FracY) * P10[2] +
+                (1 - FracX) * FracY * P01[2] +
+                FracX * FracY * P11[2]
+            );
+            uint8 A = FMath::RoundToInt(
+                (1 - FracX) * (1 - FracY) * P00[3] +
+                FracX * (1 - FracY) * P10[3] +
+                (1 - FracX) * FracY * P01[3] +
+                FracX * FracY * P11[3]
+            );
+            
+            // Set pixel in thumbnail
+            ThumbnailData[Y * ThumbnailSize + X] = FColor(R, G, B, A);
         }
     }
 
@@ -950,10 +1017,226 @@ FString USceneGenieAssetProcessor::ConvertPixelsToBase64(const TArray<FColor>& P
     return FBase64::Encode(CompressedDataArray);
 }
 
+FString USceneGenieAssetProcessor::GenerateStaticMeshThumbnail(UStaticMesh* StaticMesh)
+{
+    if (!StaticMesh)
+    {
+        return FString();
+    }
+
+    constexpr int32 ThumbnailSize = 128;
+    
+    // Create render target
+    UTextureRenderTarget2D* RenderTarget = NewObject<UTextureRenderTarget2D>();
+    if (!RenderTarget)
+    {
+        return FString();
+    }
+    
+    RenderTarget->InitAutoFormat(ThumbnailSize, ThumbnailSize);
+    RenderTarget->ClearColor = FLinearColor(0, 0, 0, 0); // Transparent background
+    RenderTarget->UpdateResourceImmediate(true);
+
+    // Create a temporary world for rendering
+    UWorld* ThumbnailWorld = NewObject<UWorld>();
+    ThumbnailWorld->WorldType = EWorldType::EditorPreview;
+    ThumbnailWorld->InitializeNewWorld();
+
+    // Create scene capture actor
+    ASceneCapture2D* CaptureActor = ThumbnailWorld->SpawnActor<ASceneCapture2D>();
+    if (!CaptureActor)
+    {
+        return FString();
+    }
+
+    // Setup capture component
+    USceneCaptureComponent2D* CaptureComponent = CaptureActor->GetCaptureComponent2D();
+    CaptureComponent->TextureTarget = RenderTarget;
+    CaptureComponent->CaptureSource = ESceneCaptureSource::SCS_FinalColorLDR;
+    CaptureComponent->bCaptureEveryFrame = false;
+    CaptureComponent->bCaptureOnMovement = false;
+    CaptureComponent->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_RenderScenePrimitives;
+    CaptureComponent->ShowFlags.SetAntiAliasing(true);
+    CaptureComponent->ShowFlags.SetMotionBlur(false);
+    CaptureComponent->ShowFlags.SetFog(false);
+    CaptureComponent->ShowFlags.SetPostProcessing(false);
+
+    // Create a directional light
+    ADirectionalLight* Light = ThumbnailWorld->SpawnActor<ADirectionalLight>();
+    if (Light)
+    {
+        Light->GetLightComponent()->SetIntensity(3.0f);
+        Light->SetActorRotation(FRotator(-45.0f, -45.0f, 0.0f));
+    }
+
+    // Create a sky light for ambient lighting
+    ASkyLight* SkyLight = ThumbnailWorld->SpawnActor<ASkyLight>();
+    if (SkyLight)
+    {
+        SkyLight->GetLightComponent()->SetIntensity(0.5f);
+    }
+
+    // Create static mesh actor
+    AActor* MeshActor = ThumbnailWorld->SpawnActor<AActor>();
+    UStaticMeshComponent* MeshComponent = NewObject<UStaticMeshComponent>(MeshActor);
+    MeshComponent->SetStaticMesh(StaticMesh);
+    MeshComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    MeshActor->SetRootComponent(MeshComponent);
+    MeshComponent->RegisterComponent();
+
+    // Calculate bounds and position camera
+    FBoxSphereBounds Bounds = StaticMesh->GetBounds();
+    float BoundingSphereRadius = Bounds.SphereRadius;
+    
+    // Position camera to frame the object nicely
+    float DistanceFromObject = BoundingSphereRadius * 2.5f; // Adjust multiplier for better framing
+    FVector CameraLocation = FVector(-DistanceFromObject, -DistanceFromObject * 0.5f, DistanceFromObject * 0.5f);
+    FRotator CameraRotation = (FVector::ZeroVector - CameraLocation).Rotation();
+    
+    CaptureActor->SetActorLocation(CameraLocation);
+    CaptureActor->SetActorRotation(CameraRotation);
+    
+    // Set FOV to frame object properly
+    CaptureComponent->FOVAngle = 30.0f;
+
+    // Capture the scene
+    CaptureComponent->CaptureScene();
+
+    // Read pixels from render target
+    FTextureRenderTargetResource* RenderTargetResource = RenderTarget->GameThread_GetRenderTargetResource();
+    if (!RenderTargetResource)
+    {
+        return FString();
+    }
+
+    TArray<FColor> SurfaceData;
+    if (!RenderTargetResource->ReadPixels(SurfaceData) || SurfaceData.Num() != ThumbnailSize * ThumbnailSize)
+    {
+        return FString();
+    }
+
+    // Clean up temporary world
+    ThumbnailWorld->DestroyWorld(false);
+
+    // Convert to Base64
+    FString Result = ConvertPixelsToBase64(SurfaceData, ThumbnailSize, ThumbnailSize);
+    
+    UE_LOG(LogTemp, VeryVerbose, TEXT("GenerateStaticMeshThumbnail: Generated thumbnail for %s"), *StaticMesh->GetName());
+    return Result;
+}
+
+FString USceneGenieAssetProcessor::GenerateSkeletalMeshThumbnail(USkeletalMesh* SkeletalMesh)
+{
+    if (!SkeletalMesh)
+    {
+        return FString();
+    }
+
+    constexpr int32 ThumbnailSize = 128;
+    
+    // Create render target
+    UTextureRenderTarget2D* RenderTarget = NewObject<UTextureRenderTarget2D>();
+    if (!RenderTarget)
+    {
+        return FString();
+    }
+    
+    RenderTarget->InitAutoFormat(ThumbnailSize, ThumbnailSize);
+    RenderTarget->ClearColor = FLinearColor(0, 0, 0, 0); // Transparent background
+    RenderTarget->UpdateResourceImmediate(true);
+
+    // Create a temporary world for rendering
+    UWorld* ThumbnailWorld = NewObject<UWorld>();
+    ThumbnailWorld->WorldType = EWorldType::EditorPreview;
+    ThumbnailWorld->InitializeNewWorld();
+
+    // Create scene capture actor
+    ASceneCapture2D* CaptureActor = ThumbnailWorld->SpawnActor<ASceneCapture2D>();
+    if (!CaptureActor)
+    {
+        return FString();
+    }
+
+    // Setup capture component
+    USceneCaptureComponent2D* CaptureComponent = CaptureActor->GetCaptureComponent2D();
+    CaptureComponent->TextureTarget = RenderTarget;
+    CaptureComponent->CaptureSource = ESceneCaptureSource::SCS_FinalColorLDR;
+    CaptureComponent->bCaptureEveryFrame = false;
+    CaptureComponent->bCaptureOnMovement = false;
+    CaptureComponent->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_RenderScenePrimitives;
+    CaptureComponent->ShowFlags.SetAntiAliasing(true);
+    CaptureComponent->ShowFlags.SetMotionBlur(false);
+    CaptureComponent->ShowFlags.SetFog(false);
+    CaptureComponent->ShowFlags.SetPostProcessing(false);
+
+    // Create a directional light
+    ADirectionalLight* Light = ThumbnailWorld->SpawnActor<ADirectionalLight>();
+    if (Light)
+    {
+        Light->GetLightComponent()->SetIntensity(3.0f);
+        Light->SetActorRotation(FRotator(-45.0f, -45.0f, 0.0f));
+    }
+
+    // Create a sky light for ambient lighting
+    ASkyLight* SkyLight = ThumbnailWorld->SpawnActor<ASkyLight>();
+    if (SkyLight)
+    {
+        SkyLight->GetLightComponent()->SetIntensity(0.5f);
+    }
+
+    // Create skeletal mesh actor
+    AActor* MeshActor = ThumbnailWorld->SpawnActor<AActor>();
+    USkeletalMeshComponent* MeshComponent = NewObject<USkeletalMeshComponent>(MeshActor);
+    MeshComponent->SetSkeletalMesh(SkeletalMesh);
+    MeshComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    MeshActor->SetRootComponent(MeshComponent);
+    MeshComponent->RegisterComponent();
+
+    // Calculate bounds and position camera
+    FBoxSphereBounds Bounds = SkeletalMesh->GetImportedBounds();
+    float BoundingSphereRadius = Bounds.SphereRadius;
+    
+    // Position camera to frame the object nicely
+    float DistanceFromObject = BoundingSphereRadius * 2.5f; // Adjust multiplier for better framing
+    FVector CameraLocation = FVector(-DistanceFromObject, -DistanceFromObject * 0.5f, DistanceFromObject * 0.5f);
+    FRotator CameraRotation = (FVector::ZeroVector - CameraLocation).Rotation();
+    
+    CaptureActor->SetActorLocation(CameraLocation);
+    CaptureActor->SetActorRotation(CameraRotation);
+    
+    // Set FOV to frame object properly
+    CaptureComponent->FOVAngle = 30.0f;
+
+    // Capture the scene
+    CaptureComponent->CaptureScene();
+
+    // Read pixels from render target
+    FTextureRenderTargetResource* RenderTargetResource = RenderTarget->GameThread_GetRenderTargetResource();
+    if (!RenderTargetResource)
+    {
+        return FString();
+    }
+
+    TArray<FColor> SurfaceData;
+    if (!RenderTargetResource->ReadPixels(SurfaceData) || SurfaceData.Num() != ThumbnailSize * ThumbnailSize)
+    {
+        return FString();
+    }
+
+    // Clean up temporary world
+    ThumbnailWorld->DestroyWorld(false);
+
+    // Convert to Base64
+    FString Result = ConvertPixelsToBase64(SurfaceData, ThumbnailSize, ThumbnailSize);
+    
+    UE_LOG(LogTemp, VeryVerbose, TEXT("GenerateSkeletalMeshThumbnail: Generated thumbnail for %s"), *SkeletalMesh->GetName());
+    return Result;
+}
+
 FString USceneGenieAssetProcessor::GenerateFallbackThumbnail(const FAssetData& AssetData)
 {
     // Create a simple fallback thumbnail with asset type text
-    constexpr uint32 ThumbnailSize = 256;
+    constexpr uint32 ThumbnailSize = 128; // Match Content Browser size
     
     // Create render target for fallback
     UTextureRenderTarget2D* RenderTarget = NewObject<UTextureRenderTarget2D>();
@@ -975,27 +1258,38 @@ FString USceneGenieAssetProcessor::GenerateFallbackThumbnail(const FAssetData& A
     FCanvas Canvas(RenderTargetResource, nullptr, FGameTime(), GMaxRHIFeatureLevel);
     
     // Fill with a subtle background color based on asset type
-    FLinearColor BackgroundColor = GetAssetTypeColor(AssetData);
+    FLinearColor BackgroundColor = GetAssetTypeColor(AssetData) * 0.3f; // Darker version
     Canvas.Clear(BackgroundColor);
     
-    // Draw asset class name
+    // Draw asset type symbol
     FString AssetTypeName = AssetData.AssetClassPath.GetAssetName().ToString();
-    if (AssetTypeName.IsEmpty())
-    {
-        AssetTypeName = TEXT("Asset");
-    }
+    FString TypeSymbol = TEXT("?");
+    
+    // Use same symbols as GenerateContentBrowserThumbnail
+    if (AssetTypeName.Contains(TEXT("StaticMesh"))) TypeSymbol = TEXT("SM");
+    else if (AssetTypeName.Contains(TEXT("SkeletalMesh"))) TypeSymbol = TEXT("SK");
+    else if (AssetTypeName.Contains(TEXT("Material"))) TypeSymbol = TEXT("M");
+    else if (AssetTypeName.Contains(TEXT("Texture"))) TypeSymbol = TEXT("T");
+    else if (AssetTypeName.Contains(TEXT("Blueprint"))) TypeSymbol = TEXT("BP");
+    else if (AssetTypeName.Contains(TEXT("Animation"))) TypeSymbol = TEXT("A");
+    else if (AssetTypeName.Contains(TEXT("Sound"))) TypeSymbol = TEXT("S");
+    else if (AssetTypeName.Contains(TEXT("Particle"))) TypeSymbol = TEXT("P");
+    else if (AssetTypeName.Contains(TEXT("Niagara"))) TypeSymbol = TEXT("N");
+    else if (AssetTypeName.Contains(TEXT("LevelSequence"))) TypeSymbol = TEXT("LS");
+    else if (AssetTypeName.Contains(TEXT("Landscape"))) TypeSymbol = TEXT("L");
     
     // Draw text on canvas
-    const UFont* Font = GEngine->GetLargeFont();
+    const UFont* Font = GEngine->GetMediumFont();
     if (Font)
     {
-        // Use simplified text rendering for UE 5.6 compatibility
-        FVector2D TextPos = FVector2D(ThumbnailSize * 0.1f, ThumbnailSize * 0.4f); // Center-ish position
-        float Scale = 0.8f; // Fixed scale for simplicity
+        // Center the text
+        float TextWidth = Font->GetStringSize(*TypeSymbol) * 1.0f;
+        float TextHeight = Font->GetStringHeightSize(*TypeSymbol) * 1.0f;
+        FVector2D TextPos((ThumbnailSize - TextWidth) * 0.5f, (ThumbnailSize - TextHeight) * 0.5f);
         
-        FCanvasTextItem TextItem(TextPos, FText::FromString(AssetTypeName), Font, FLinearColor::White);
+        FCanvasTextItem TextItem(TextPos, FText::FromString(TypeSymbol), Font, FLinearColor::White);
         TextItem.EnableShadow(FLinearColor::Black);
-        TextItem.Scale = FVector2D(Scale, Scale);
+        TextItem.Scale = FVector2D(1.0f, 1.0f);
         Canvas.DrawItem(TextItem);
     }
     

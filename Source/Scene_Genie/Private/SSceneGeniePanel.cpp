@@ -68,6 +68,7 @@
 #include "Engine/Canvas.h"
 #include "CanvasItem.h"
 #include "Slate/SceneViewport.h"
+#include "Internationalization/BreakIterator.h"
 
 #define LOCTEXT_NAMESPACE "FScene_GenieModule"
 
@@ -175,8 +176,8 @@ void SSceneGeniePanel::Construct(const FArguments& InArgs)
 									SAssignNew(AssetTileView, STileView<TSharedPtr<FSceneGenieAssetData>>)
 									.ListItemsSource(&DroppedAssets)
 									.OnGenerateTile(this, &SSceneGeniePanel::OnGenerateTileForAssetList)
-									.ItemHeight(96)
-									.ItemWidth(84)
+									.ItemHeight(110)
+									.ItemWidth(90)
 									.ItemAlignment(EListItemAlignment::LeftAligned)
 									.SelectionMode(ESelectionMode::Single)
 									.ScrollbarVisibility(EVisibility::Visible)
@@ -2063,8 +2064,8 @@ TSharedRef<ITableRow> SSceneGeniePanel::OnGenerateTileForAssetList(TSharedPtr<FS
 		return SNew(STableRow<TSharedPtr<FSceneGenieAssetData>>, OwnerTable)
 		[
 			SNew(SBox)
-			.WidthOverride(82)
-			.HeightOverride(96)
+			.WidthOverride(90)
+			.HeightOverride(110)
 			[
 				SNew(STextBlock)
 				.Text(LOCTEXT("InvalidAsset", "Invalid Asset"))
@@ -2112,76 +2113,143 @@ TSharedRef<ITableRow> SSceneGeniePanel::OnGenerateTileForAssetList(TSharedPtr<FS
 		ThumbnailBrush = GetFallbackBrushForAssetType(InItem->AssetType);
 	}
 
-	// Create asset type display string
-	FString AssetTypeStr = TEXT("Asset");
-	UEnum* AssetTypeEnum = StaticEnum<ESceneGenieAssetType>();
-	if (AssetTypeEnum)
+	// Get localized asset type string
+	FText AssetTypeText = LOCTEXT("UnknownType", "Unknown");
+	switch (InItem->AssetType)
 	{
-		AssetTypeStr = AssetTypeEnum->GetNameStringByValue(static_cast<int64>(InItem->AssetType));
-		AssetTypeStr.RemoveFromStart(TEXT("ESceneGenieAssetType::"));
+		case ESceneGenieAssetType::StaticMesh:
+			AssetTypeText = LOCTEXT("StaticMeshType", "Siatka statyczna");
+			break;
+		case ESceneGenieAssetType::SkeletalMesh:
+			AssetTypeText = LOCTEXT("SkeletalMeshType", "Siatka szkieletowa");
+			break;
+		case ESceneGenieAssetType::Texture:
+			AssetTypeText = LOCTEXT("TextureType", "Tekstura");
+			break;
+		case ESceneGenieAssetType::Material:
+			AssetTypeText = LOCTEXT("MaterialType", "Materiał");
+			break;
+		case ESceneGenieAssetType::Blueprint:
+			AssetTypeText = LOCTEXT("BlueprintType", "Blueprint");
+			break;
+		case ESceneGenieAssetType::Animation:
+			AssetTypeText = LOCTEXT("AnimationType", "Animacja");
+			break;
+		case ESceneGenieAssetType::ParticleSystem:
+			AssetTypeText = LOCTEXT("ParticleType", "System cząsteczek");
+			break;
+		case ESceneGenieAssetType::Niagara:
+			AssetTypeText = LOCTEXT("NiagaraType", "System Niagara");
+			break;
+		case ESceneGenieAssetType::SoundCue:
+			AssetTypeText = LOCTEXT("SoundType", "Dźwięk");
+			break;
+		case ESceneGenieAssetType::LevelSequence:
+			AssetTypeText = LOCTEXT("SequenceType", "Sekwencja");
+			break;
+		case ESceneGenieAssetType::Landscape:
+			AssetTypeText = LOCTEXT("LandscapeType", "Krajobraz");
+			break;
+		default:
+			break;
 	}
 
-	// Prepare asset name for display - truncate if too long
-	FString DisplayName = InItem->AssetName;
-	if (DisplayName.Len() > 12)
-	{
-		DisplayName = DisplayName.Left(9) + TEXT("...");
-	}
-
+	// Create a more compact layout similar to Content Browser
 	return SNew(STableRow<TSharedPtr<FSceneGenieAssetData>>, OwnerTable)
-		.Padding(FMargin(4))
+		.Padding(FMargin(2))
+		.ShowSelection(true)
 		.ToolTipText(FText::Format(LOCTEXT("AssetTooltip", "{0}\nType: {1}\nPath: {2}"), 
 			FText::FromString(InItem->AssetName),
-			FText::FromString(AssetTypeStr),
+			AssetTypeText,
 			FText::FromString(InItem->AssetPath)))
 		[
-			SNew(SBox)
-			.WidthOverride(84)
-			.HeightOverride(96)
+			SNew(SOverlay)
+			
+			// Main container - no extra borders, minimal padding
+			+ SOverlay::Slot()
 			[
-				SNew(SVerticalBox)
-				
-				// Thumbnail area - no borders to avoid white outline
-				+ SVerticalBox::Slot()
-				.FillHeight(1.0f)
-				.HAlign(HAlign_Center)
-				.VAlign(VAlign_Center)
-				.Padding(4, 4, 4, 2)
+				SNew(SBox)
+				.WidthOverride(90)
+				.HeightOverride(110)
 				[
-					SNew(SBox)
-					.WidthOverride(64)
-					.HeightOverride(64)
-					[
-						SNew(SImage)
-						.Image(ThumbnailBrush)
-						.ColorAndOpacity(FLinearColor::White)
-					]
-				]
-				
-				// Asset name area - simple background
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				.HAlign(HAlign_Fill)
-				.Padding(4, 2, 4, 4)
-				[
-					SNew(SBorder)
-					.BorderImage(FAppStyle::GetBrush("NoBorder"))
-					.BorderBackgroundColor(FLinearColor(0.05f, 0.05f, 0.05f, 0.7f))
-					.Padding(FMargin(4, 2))
+					SNew(SVerticalBox)
+					
+					// Thumbnail area - directly display the image
+					+ SVerticalBox::Slot()
+					.FillHeight(1.0f)
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					.Padding(2, 2, 2, 0)
 					[
 						SNew(SBox)
-						.HeightOverride(20)
+						.WidthOverride(80)
+						.HeightOverride(80)
+						[
+							SNew(SBorder)
+							.BorderImage(FAppStyle::GetBrush("ContentBrowser.AssetTileItem.ThumbnailAreaBackground"))
+							.BorderBackgroundColor(FLinearColor(0.05f, 0.05f, 0.05f, 1.0f))
+							.Padding(2)
+							[
+								SNew(SImage)
+								.Image(ThumbnailBrush)
+								.ColorAndOpacity(FLinearColor::White)
+							]
+						]
+					]
+					
+					// Text area - name and type
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.HAlign(HAlign_Fill)
+					.Padding(2, 1, 2, 2)
+					[
+						SNew(SVerticalBox)
+						
+						// Asset name - multiline support
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						[
+							SNew(SBox)
+							.MinDesiredHeight(16)
+							.MaxDesiredHeight(48) // Allow up to 3 lines (16px per line)
+							[
+								SNew(STextBlock)
+								.Text(FText::FromString(InItem->AssetName))
+								.Font(FAppStyle::GetFontStyle("ContentBrowser.AssetTileViewNameFont"))
+								.ColorAndOpacity(FLinearColor(0.9f, 0.9f, 0.9f, 1.0f))
+								.Justification(ETextJustify::Left) // Changed from Center to Left
+								.AutoWrapText(true)
+								.WrapTextAt(80) // Slightly smaller to account for padding
+								.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+								.LineBreakPolicy(FBreakIterator::CreateWordBreakIterator())
+								.ShadowOffset(FVector2D(1, 1))
+								.ShadowColorAndOpacity(FLinearColor(0, 0, 0, 0.5f))
+								.LineHeightPercentage(1.0f) // Ensure proper line spacing
+							]
+						]
+						
+						// Asset type
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.Padding(0, 1, 0, 0)
 						[
 							SNew(STextBlock)
-							.Text(FText::FromString(DisplayName))
-							.Font(FAppStyle::GetFontStyle("SmallFont"))
-							.ColorAndOpacity(FLinearColor(0.9f, 0.9f, 0.9f, 1.0f))
-							.Justification(ETextJustify::Center)
-							.AutoWrapText(false)
-							.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+							.Text(AssetTypeText)
+							.Font(FAppStyle::GetFontStyle("ContentBrowser.AssetListViewClassFont"))
+							.ColorAndOpacity(FLinearColor(0.5f, 0.5f, 0.5f, 1.0f))
+							.Justification(ETextJustify::Left) // Changed from Center to Left
 						]
 					]
 				]
+			]
+			
+			// Selection highlight overlay (when selected)
+			+ SOverlay::Slot()
+			[
+				SNew(SBorder)
+				.BorderImage(FAppStyle::GetBrush("ContentBrowser.AssetTileItem.BorderSelected"))
+				.BorderBackgroundColor(FLinearColor(0, 0, 0, 0))
+				.Visibility(EVisibility::HitTestInvisible)
 			]
 		];
 }
@@ -2256,6 +2324,7 @@ TSharedPtr<FSlateBrush> SSceneGeniePanel::CreateBrushFromBase64(const FString& B
 	Texture->CompressionSettings = TextureCompressionSettings::TC_EditorIcon;
 	Texture->MipGenSettings = TextureMipGenSettings::TMGS_NoMipmaps;
 	Texture->LODGroup = TextureGroup::TEXTUREGROUP_UI;
+	Texture->Filter = TextureFilter::TF_Bilinear; // Use bilinear filtering for smoother appearance
 
 	// Create mip
 	FTexture2DMipMap* Mip = new FTexture2DMipMap();
@@ -2287,13 +2356,20 @@ TSharedPtr<FSlateBrush> SSceneGeniePanel::CreateBrushFromBase64(const FString& B
 	// Track rooted texture for cleanup
 	RootedTextures.Add(Texture);
 
-	// Create brush from texture with proper tiling
+	// Create brush from texture - use exact display size
 	TSharedPtr<FSlateBrush> NewBrush = MakeShareable(new FSlateImageBrush(
 		Texture, 
-		FVector2D(64, 64), 
+		FVector2D(64, 64), // Display size in UI
 		FLinearColor::White,
-		ESlateBrushTileType::NoTile
+		ESlateBrushTileType::NoTile,
+		ESlateBrushImageType::FullColor
 	));
+	
+	// Set the drawing method to ensure proper rendering
+	if (NewBrush.IsValid())
+	{
+		NewBrush->DrawAs = ESlateBrushDrawType::Image;
+	}
 	
 	UE_LOG(LogTemp, VeryVerbose, TEXT("CreateBrushFromBase64: Successfully created brush %dx%d"), Width, Height);
 	return NewBrush;
