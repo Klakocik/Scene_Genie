@@ -1034,7 +1034,9 @@ FString USceneGenieAssetProcessor::GenerateStaticMeshThumbnail(UStaticMesh* Stat
     }
     
     RenderTarget->InitAutoFormat(ThumbnailSize, ThumbnailSize);
-    RenderTarget->ClearColor = FLinearColor(0, 0, 0, 0); // Transparent background
+    RenderTarget->ClearColor = FLinearColor(0.2f, 0.2f, 0.25f, 1.0f); // Content Browser style background
+    RenderTarget->bAutoGenerateMips = false;
+    RenderTarget->SRGB = true;
     RenderTarget->UpdateResourceImmediate(true);
 
     // Create a temporary world for rendering
@@ -1060,20 +1062,34 @@ FString USceneGenieAssetProcessor::GenerateStaticMeshThumbnail(UStaticMesh* Stat
     CaptureComponent->ShowFlags.SetMotionBlur(false);
     CaptureComponent->ShowFlags.SetFog(false);
     CaptureComponent->ShowFlags.SetPostProcessing(false);
+    CaptureComponent->ShowFlags.SetBloom(false);
+    CaptureComponent->ShowFlags.SetEyeAdaptation(false);
+    CaptureComponent->ShowFlags.SetTemporalAA(false);
 
-    // Create a directional light
-    ADirectionalLight* Light = ThumbnailWorld->SpawnActor<ADirectionalLight>();
-    if (Light)
+    // Create a primary directional light (key light)
+    ADirectionalLight* KeyLight = ThumbnailWorld->SpawnActor<ADirectionalLight>();
+    if (KeyLight)
     {
-        Light->GetLightComponent()->SetIntensity(3.0f);
-        Light->SetActorRotation(FRotator(-45.0f, -45.0f, 0.0f));
+        KeyLight->GetLightComponent()->SetIntensity(6.0f);
+        KeyLight->GetLightComponent()->SetLightColor(FLinearColor(1.0f, 0.95f, 0.8f));
+        KeyLight->SetActorRotation(FRotator(-30.0f, -45.0f, 0.0f));
+    }
+
+    // Create a fill light (opposite side, dimmer)
+    ADirectionalLight* FillLight = ThumbnailWorld->SpawnActor<ADirectionalLight>();
+    if (FillLight)
+    {
+        FillLight->GetLightComponent()->SetIntensity(2.5f);
+        FillLight->GetLightComponent()->SetLightColor(FLinearColor(0.8f, 0.9f, 1.0f));
+        FillLight->SetActorRotation(FRotator(-15.0f, 135.0f, 0.0f));
     }
 
     // Create a sky light for ambient lighting
     ASkyLight* SkyLight = ThumbnailWorld->SpawnActor<ASkyLight>();
     if (SkyLight)
     {
-        SkyLight->GetLightComponent()->SetIntensity(0.5f);
+        SkyLight->GetLightComponent()->SetIntensity(1.2f);
+        SkyLight->GetLightComponent()->SetLightColor(FLinearColor(0.9f, 0.95f, 1.0f));
     }
 
     // Create static mesh actor
@@ -1081,23 +1097,29 @@ FString USceneGenieAssetProcessor::GenerateStaticMeshThumbnail(UStaticMesh* Stat
     UStaticMeshComponent* MeshComponent = NewObject<UStaticMeshComponent>(MeshActor);
     MeshComponent->SetStaticMesh(StaticMesh);
     MeshComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    MeshComponent->SetCastShadow(true);
+    MeshComponent->SetReceivesDecals(false);
     MeshActor->SetRootComponent(MeshComponent);
     MeshComponent->RegisterComponent();
+    
+    // Center the mesh at origin for better framing
+    FVector MeshCenter = StaticMesh->GetBounds().Origin;
+    MeshActor->SetActorLocation(-MeshCenter);
 
     // Calculate bounds and position camera
     FBoxSphereBounds Bounds = StaticMesh->GetBounds();
     float BoundingSphereRadius = Bounds.SphereRadius;
     
-    // Position camera to frame the object nicely
-    float DistanceFromObject = BoundingSphereRadius * 2.5f; // Adjust multiplier for better framing
-    FVector CameraLocation = FVector(-DistanceFromObject, -DistanceFromObject * 0.5f, DistanceFromObject * 0.5f);
-    FRotator CameraRotation = (FVector::ZeroVector - CameraLocation).Rotation();
+    // Position camera to frame the object nicely (similar to Content Browser)
+    float DistanceFromObject = FMath::Max(BoundingSphereRadius * 1.8f, 50.0f); // Closer than before, with minimum distance
+    FVector CameraLocation = FVector(-DistanceFromObject * 0.8f, -DistanceFromObject * 0.6f, DistanceFromObject * 0.4f);
+    FRotator CameraRotation = (Bounds.Origin - CameraLocation).Rotation();
     
     CaptureActor->SetActorLocation(CameraLocation);
     CaptureActor->SetActorRotation(CameraRotation);
     
-    // Set FOV to frame object properly
-    CaptureComponent->FOVAngle = 30.0f;
+    // Set FOV to frame object properly (wider FOV for better framing)
+    CaptureComponent->FOVAngle = 35.0f;
 
     // Capture the scene
     CaptureComponent->CaptureScene();
@@ -1142,7 +1164,9 @@ FString USceneGenieAssetProcessor::GenerateSkeletalMeshThumbnail(USkeletalMesh* 
     }
     
     RenderTarget->InitAutoFormat(ThumbnailSize, ThumbnailSize);
-    RenderTarget->ClearColor = FLinearColor(0, 0, 0, 0); // Transparent background
+    RenderTarget->ClearColor = FLinearColor(0.2f, 0.2f, 0.25f, 1.0f); // Content Browser style background
+    RenderTarget->bAutoGenerateMips = false;
+    RenderTarget->SRGB = true;
     RenderTarget->UpdateResourceImmediate(true);
 
     // Create a temporary world for rendering
@@ -1168,20 +1192,34 @@ FString USceneGenieAssetProcessor::GenerateSkeletalMeshThumbnail(USkeletalMesh* 
     CaptureComponent->ShowFlags.SetMotionBlur(false);
     CaptureComponent->ShowFlags.SetFog(false);
     CaptureComponent->ShowFlags.SetPostProcessing(false);
+    CaptureComponent->ShowFlags.SetBloom(false);
+    CaptureComponent->ShowFlags.SetEyeAdaptation(false);
+    CaptureComponent->ShowFlags.SetTemporalAA(false);
 
-    // Create a directional light
-    ADirectionalLight* Light = ThumbnailWorld->SpawnActor<ADirectionalLight>();
-    if (Light)
+    // Create a primary directional light (key light)
+    ADirectionalLight* KeyLight = ThumbnailWorld->SpawnActor<ADirectionalLight>();
+    if (KeyLight)
     {
-        Light->GetLightComponent()->SetIntensity(3.0f);
-        Light->SetActorRotation(FRotator(-45.0f, -45.0f, 0.0f));
+        KeyLight->GetLightComponent()->SetIntensity(6.0f);
+        KeyLight->GetLightComponent()->SetLightColor(FLinearColor(1.0f, 0.95f, 0.8f));
+        KeyLight->SetActorRotation(FRotator(-30.0f, -45.0f, 0.0f));
+    }
+
+    // Create a fill light (opposite side, dimmer)
+    ADirectionalLight* FillLight = ThumbnailWorld->SpawnActor<ADirectionalLight>();
+    if (FillLight)
+    {
+        FillLight->GetLightComponent()->SetIntensity(2.5f);
+        FillLight->GetLightComponent()->SetLightColor(FLinearColor(0.8f, 0.9f, 1.0f));
+        FillLight->SetActorRotation(FRotator(-15.0f, 135.0f, 0.0f));
     }
 
     // Create a sky light for ambient lighting
     ASkyLight* SkyLight = ThumbnailWorld->SpawnActor<ASkyLight>();
     if (SkyLight)
     {
-        SkyLight->GetLightComponent()->SetIntensity(0.5f);
+        SkyLight->GetLightComponent()->SetIntensity(1.2f);
+        SkyLight->GetLightComponent()->SetLightColor(FLinearColor(0.9f, 0.95f, 1.0f));
     }
 
     // Create skeletal mesh actor
@@ -1189,23 +1227,29 @@ FString USceneGenieAssetProcessor::GenerateSkeletalMeshThumbnail(USkeletalMesh* 
     USkeletalMeshComponent* MeshComponent = NewObject<USkeletalMeshComponent>(MeshActor);
     MeshComponent->SetSkeletalMesh(SkeletalMesh);
     MeshComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    MeshComponent->SetCastShadow(true);
+    MeshComponent->SetReceivesDecals(false);
     MeshActor->SetRootComponent(MeshComponent);
     MeshComponent->RegisterComponent();
+    
+    // Center the mesh at origin for better framing
+    FVector MeshCenter = SkeletalMesh->GetImportedBounds().Origin;
+    MeshActor->SetActorLocation(-MeshCenter);
 
     // Calculate bounds and position camera
     FBoxSphereBounds Bounds = SkeletalMesh->GetImportedBounds();
     float BoundingSphereRadius = Bounds.SphereRadius;
     
-    // Position camera to frame the object nicely
-    float DistanceFromObject = BoundingSphereRadius * 2.5f; // Adjust multiplier for better framing
-    FVector CameraLocation = FVector(-DistanceFromObject, -DistanceFromObject * 0.5f, DistanceFromObject * 0.5f);
-    FRotator CameraRotation = (FVector::ZeroVector - CameraLocation).Rotation();
+    // Position camera to frame the object nicely (similar to Content Browser)
+    float DistanceFromObject = FMath::Max(BoundingSphereRadius * 1.8f, 50.0f); // Closer than before, with minimum distance
+    FVector CameraLocation = FVector(-DistanceFromObject * 0.8f, -DistanceFromObject * 0.6f, DistanceFromObject * 0.4f);
+    FRotator CameraRotation = (Bounds.Origin - CameraLocation).Rotation();
     
     CaptureActor->SetActorLocation(CameraLocation);
     CaptureActor->SetActorRotation(CameraRotation);
     
-    // Set FOV to frame object properly
-    CaptureComponent->FOVAngle = 30.0f;
+    // Set FOV to frame object properly (wider FOV for better framing)
+    CaptureComponent->FOVAngle = 35.0f;
 
     // Capture the scene
     CaptureComponent->CaptureScene();
