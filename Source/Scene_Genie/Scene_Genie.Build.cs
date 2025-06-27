@@ -41,7 +41,10 @@ public class Scene_Genie : ModuleRules
 				"Niagara",
 				"MovieScene",
 				"AudioEditor",
-				"Landscape"
+				"Landscape",
+				"ImageWrapper",
+				"RenderCore",
+				"RHI"
 				// ... add other public dependencies that you statically link with here ...
 			}
 			);
@@ -54,7 +57,10 @@ public class Scene_Genie : ModuleRules
 				"EditorFramework",
 				"ToolMenus",
 				"LevelEditor",
-				"EditorWidgets"
+				"EditorWidgets",
+				"ContentBrowser",
+				"AssetTools",
+				"ToolWidgets"
 				// ... add private dependencies that you statically link with here ...	
 			}
 			);

@@ -7,29 +7,38 @@
 #include "Materials/Material.h"
 #include "Particles/ParticleSystem.h"
 #include "Engine/Blueprint.h"
-#include "Engine/SimpleConstructionScript.h"
-#include "Engine/SCS_Node.h"
-#include "Sound/SoundCue.h"
-#include "Sound/SoundNodeLooping.h"
+#include "NiagaraSystem.h"
+#include "Engine/StaticMeshActor.h"
+#include "Components/ActorComponent.h"
 #include "LevelSequence.h"
 #include "MovieScene.h"
-#include "MovieSceneTimeHelpers.h"
-#include "NiagaraSystem.h"
-#include "NiagaraEmitter.h"
-#include "Components/SkeletalMeshComponent.h"
-#include "Components/StaticMeshComponent.h"
-#include "Components/LightComponent.h"
-#include "Components/AudioComponent.h"
-#include "Particles/ParticleSystemComponent.h"
-#include "Engine/StaticMeshActor.h"
-#include "GameFramework/Actor.h"
-#include "Components/SceneComponent.h"
-#include "PhysicsEngine/BodySetup.h"
 #include "Engine/Texture2D.h"
 #include "Engine/TextureCube.h"
+// BodySetup include removed - using GetBodySetup() method from StaticMesh directly
+#include "Animation/Skeleton.h"
+#include "Sound/SoundCue.h"
+#include "Sound/SoundNodeLooping.h"
 #include "Sound/SoundNode.h"
+#include "IImageWrapper.h"
+#include "IImageWrapperModule.h"
+#include "Modules/ModuleManager.h"
+#include "Misc/PackageName.h"
+#include "Misc/Base64.h"
+#include "Landscape.h"
+#include "LandscapeInfo.h"
+#include "ContentBrowserModule.h"
+#include "IContentBrowserSingleton.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "Engine/Canvas.h"
+#include "AssetThumbnail.h"
 
 #define LOCTEXT_NAMESPACE "SceneGenieAssetProcessor"
+
+// Static cache variables
+TMap<FString, USceneGenieAssetProcessor::FThumbnailCacheEntry> USceneGenieAssetProcessor::ThumbnailCache;
+int32 USceneGenieAssetProcessor::MaxCacheSize = 100;
+float USceneGenieAssetProcessor::CacheExpirationMinutes = 60.0f;
+bool USceneGenieAssetProcessor::bCacheInitialized = false;
 
 TSharedPtr<FJsonObject> FSceneGenieAssetData::ToJson() const
 {
@@ -52,10 +61,23 @@ TSharedPtr<FJsonObject> FSceneGenieAssetData::ToJson() const
     
     // Add box extent
     TSharedPtr<FJsonObject> ExtentObject = MakeShared<FJsonObject>();
-    ExtentObject->SetNumberField("x", BoxExtent.X);
-    ExtentObject->SetNumberField("y", BoxExtent.Y);
-    ExtentObject->SetNumberField("z", BoxExtent.Z);
+    ExtentObject->SetNumberField("x", FMath::RoundToFloat(BoxExtent.X * 100.0f) / 100.0f);
+    ExtentObject->SetNumberField("y", FMath::RoundToFloat(BoxExtent.Y * 100.0f) / 100.0f);
+    ExtentObject->SetNumberField("z", FMath::RoundToFloat(BoxExtent.Z * 100.0f) / 100.0f);
     JsonObject->SetObjectField("boxExtent", ExtentObject);
+    
+    // Add pivot offset
+    TSharedPtr<FJsonObject> PivotObject = MakeShared<FJsonObject>();
+    PivotObject->SetNumberField("x", FMath::RoundToFloat(PivotOffset.X * 100.0f) / 100.0f);
+    PivotObject->SetNumberField("y", FMath::RoundToFloat(PivotOffset.Y * 100.0f) / 100.0f);
+    PivotObject->SetNumberField("z", FMath::RoundToFloat(PivotOffset.Z * 100.0f) / 100.0f);
+    JsonObject->SetObjectField("pivotOffset", PivotObject);
+    
+    // Add thumbnail if available
+    if (!ThumbnailBase64.IsEmpty())
+    {
+        JsonObject->SetStringField("thumbnail", ThumbnailBase64);
+    }
     
     // Add custom properties
     TSharedPtr<FJsonObject> CustomPropsObject = MakeShared<FJsonObject>();
@@ -82,9 +104,9 @@ TSharedPtr<FJsonObject> FSceneGenieStaticMeshData::ToJson() const
     
     // Add bounding sphere radius
     TSharedPtr<FJsonObject> SphereObject = MakeShared<FJsonObject>();
-    SphereObject->SetNumberField("x", BoundingSphereRadius.X);
-    SphereObject->SetNumberField("y", BoundingSphereRadius.Y);
-    SphereObject->SetNumberField("z", BoundingSphereRadius.Z);
+    SphereObject->SetNumberField("x", FMath::RoundToFloat(BoundingSphereRadius.X * 100.0f) / 100.0f);
+    SphereObject->SetNumberField("y", FMath::RoundToFloat(BoundingSphereRadius.Y * 100.0f) / 100.0f);
+    SphereObject->SetNumberField("z", FMath::RoundToFloat(BoundingSphereRadius.Z * 100.0f) / 100.0f);
     JsonObject->SetObjectField("boundingSphereRadius", SphereObject);
     
     // Add material slots
@@ -303,6 +325,14 @@ TSharedPtr<FSceneGenieAssetData> USceneGenieAssetProcessor::ProcessAsset(const F
         StaticMeshData->AssetType = ESceneGenieAssetType::StaticMesh;
         StaticMeshData->BoxExtent = StaticMesh->GetBoundingBox().GetExtent();
         
+        // Calculate pivot offset (from bounds center to origin)
+        FBox BoundingBox = StaticMesh->GetBoundingBox();
+        FVector BoundsCenter = BoundingBox.GetCenter();
+        StaticMeshData->PivotOffset = -BoundsCenter; // Offset from center to pivot (origin)
+        
+        // Generate thumbnail with caching
+        StaticMeshData->ThumbnailBase64 = GenerateAssetThumbnailWithCache(AssetData);
+        
         // Fill static mesh specific data
         StaticMeshData->NumTriangles = 0;
         if (StaticMesh->GetRenderData() && StaticMesh->GetRenderData()->LODResources.Num() > 0)
@@ -338,6 +368,13 @@ TSharedPtr<FSceneGenieAssetData> USceneGenieAssetProcessor::ProcessAsset(const F
         SkelMeshData->AssetClass = SkelMesh->GetClass();
         SkelMeshData->AssetType = ESceneGenieAssetType::SkeletalMesh;
         SkelMeshData->BoxExtent = SkelMesh->GetImportedBounds().BoxExtent;
+        
+        // Calculate pivot offset (from bounds center to origin)
+        FBoxSphereBounds ImportedBounds = SkelMesh->GetImportedBounds();
+        SkelMeshData->PivotOffset = -ImportedBounds.Origin; // Offset from center to pivot (origin)
+        
+        // Generate thumbnail with caching
+        SkelMeshData->ThumbnailBase64 = GenerateAssetThumbnailWithCache(AssetData);
         
         // Fill skeletal mesh specific data
         // Get bone count from the skeleton
@@ -618,6 +655,38 @@ TSharedPtr<FSceneGenieAssetData> USceneGenieAssetProcessor::ProcessAsset(const F
         
         ProcessedData = SoundData;
     }
+    else if (ALandscape* Landscape = Cast<ALandscape>(AssetObject))
+    {
+        TSharedPtr<FSceneGenieLandscapeData> LandscapeData = MakeShared<FSceneGenieLandscapeData>();
+        
+        // Fill common data
+        LandscapeData->AssetData = AssetData;
+        LandscapeData->AssetName = Landscape->GetName();
+        LandscapeData->AssetPath = Landscape->GetPathName();
+        LandscapeData->AssetClass = Landscape->GetClass();
+        LandscapeData->AssetType = ESceneGenieAssetType::Landscape;
+        
+        // Fill landscape specific data with simplified approach for UE 5.6 compatibility
+        FIntPoint LandscapeSize = Landscape->GetBoundingRect().Size();
+        LandscapeData->SizeX = LandscapeSize.X;
+        LandscapeData->SizeY = LandscapeSize.Y;
+        LandscapeData->ComponentSizeQuads = 63; // Default component size
+        
+        // Get landscape components using GetLandscapeInfo()
+        if (ULandscapeInfo* LandscapeInfo = Landscape->GetLandscapeInfo())
+        {
+            LandscapeData->NumComponents = LandscapeInfo->XYtoComponentMap.Num();
+        }
+        else
+        {
+            LandscapeData->NumComponents = 1; // Fallback
+        }
+        
+        // Skip material layers for now - API changed significantly in UE 5.6
+        LandscapeData->MaterialLayers.Add(TEXT("Default Landscape Material"));
+        
+        ProcessedData = LandscapeData;
+    }
     // Note: Landscape assets are typically handled differently in Unreal Engine
     // For now, we'll skip landscape-specific processing
     else
@@ -717,6 +786,468 @@ FString FSceneGenieRequestPayload::ToJson() const
     FJsonSerializer::Serialize(PayloadObject.ToSharedRef(), Writer);
     
     return OutputString;
+}
+
+FString USceneGenieAssetProcessor::GenerateAssetThumbnail(const FAssetData& AssetData)
+{
+    // Check if asset exists
+    UObject* AssetObject = AssetData.GetAsset();
+    if (!AssetObject)
+    {
+        UE_LOG(LogTemp, Warning, TEXT("GenerateAssetThumbnail: Asset object is null for %s"), *AssetData.GetObjectPathString());
+        return GenerateFallbackThumbnail(AssetData);
+    }
+
+    // Special handling for textures - use the texture directly
+    if (UTexture2D* Texture2D = Cast<UTexture2D>(AssetObject))
+    {
+        return GenerateTextureDirectThumbnail(Texture2D);
+    }
+    
+    // Try to use Content Browser's thumbnail system for proper asset thumbnails
+    FString ThumbnailData = GenerateContentBrowserThumbnail(AssetData);
+    if (!ThumbnailData.IsEmpty())
+    {
+        UE_LOG(LogTemp, VeryVerbose, TEXT("GenerateAssetThumbnail: Generated content browser thumbnail for %s"), *AssetObject->GetClass()->GetName());
+        return ThumbnailData;
+    }
+    
+    // For other asset types, use fallback
+    UE_LOG(LogTemp, Log, TEXT("GenerateAssetThumbnail: Using fallback for asset type %s"), *AssetObject->GetClass()->GetName());
+    return GenerateFallbackThumbnail(AssetData);
+}
+
+FString USceneGenieAssetProcessor::GenerateContentBrowserThumbnail(const FAssetData& AssetData)
+{
+    // Use FAssetThumbnailPool directly for UE 5.6 compatibility
+    constexpr uint32 ThumbnailSize = 256;
+    
+    // Create thumbnail pool directly
+    TSharedPtr<FAssetThumbnailPool> ThumbnailPool = MakeShared<FAssetThumbnailPool>(1024);
+    if (!ThumbnailPool.IsValid())
+    {
+        UE_LOG(LogTemp, Warning, TEXT("GenerateContentBrowserThumbnail: Failed to create thumbnail pool"));
+        return FString();
+    }
+    
+    // Create asset thumbnail using the correct UE 5.6 API
+    // FAssetThumbnail constructor: FAssetThumbnail(const FAssetData&, uint32, uint32, const TSharedPtr<FAssetThumbnailPool>&)
+    TSharedPtr<FAssetThumbnail> AssetThumbnail = MakeShared<FAssetThumbnail>(AssetData, ThumbnailSize, ThumbnailSize, ThumbnailPool);
+    if (!AssetThumbnail.IsValid())
+    {
+        UE_LOG(LogTemp, Warning, TEXT("GenerateContentBrowserThumbnail: Failed to create asset thumbnail"));
+        return FString();
+    }
+    
+    // In UE 5.6, thumbnail rendering works differently and is more complex
+    // The direct texture access methods are no longer available
+    // For now, we'll fall back to other thumbnail generation methods
+    UE_LOG(LogTemp, VeryVerbose, TEXT("GenerateContentBrowserThumbnail: UE 5.6 thumbnail rendering requires different approach, falling back"));
+    return FString();
+}
+
+FString USceneGenieAssetProcessor::GenerateTextureDirectThumbnail(UTexture2D* Texture)
+{
+    if (!Texture || !Texture->GetPlatformData())
+    {
+        return FString();
+    }
+
+    constexpr int32 ThumbnailSize = 256;
+    
+    // Get the first mip level
+    if (Texture->GetPlatformData()->Mips.Num() == 0)
+    {
+        UE_LOG(LogTemp, Warning, TEXT("GenerateTextureDirectThumbnail: No mips available for texture"));
+        return FString();
+    }
+
+    const FTexture2DMipMap& Mip = Texture->GetPlatformData()->Mips[0];
+    const void* MipData = Mip.BulkData.LockReadOnly();
+    
+    if (!MipData)
+    {
+        UE_LOG(LogTemp, Warning, TEXT("GenerateTextureDirectThumbnail: Failed to lock mip data"));
+        return FString();
+    }
+
+    // Get original texture dimensions
+    int32 OriginalWidth = Texture->GetSurfaceWidth();
+    int32 OriginalHeight = Texture->GetSurfaceHeight();
+    
+    // Create thumbnail data
+    TArray<FColor> ThumbnailData;
+    ThumbnailData.SetNum(ThumbnailSize * ThumbnailSize);
+
+    // Simple nearest neighbor scaling
+    for (int32 Y = 0; Y < ThumbnailSize; ++Y)
+    {
+        for (int32 X = 0; X < ThumbnailSize; ++X)
+        {
+            // Map thumbnail coordinates to original texture coordinates
+            int32 SourceX = FMath::Clamp((X * OriginalWidth) / ThumbnailSize, 0, OriginalWidth - 1);
+            int32 SourceY = FMath::Clamp((Y * OriginalHeight) / ThumbnailSize, 0, OriginalHeight - 1);
+            
+            // Get pixel from source (assuming BGRA format)
+            const uint8* SourcePixel = static_cast<const uint8*>(MipData) + (SourceY * OriginalWidth + SourceX) * 4;
+            
+            // Set pixel in thumbnail (convert BGRA to FColor)
+            ThumbnailData[Y * ThumbnailSize + X] = FColor(SourcePixel[2], SourcePixel[1], SourcePixel[0], SourcePixel[3]);
+        }
+    }
+
+    // Unlock the mip data
+    Mip.BulkData.Unlock();
+
+    // Convert to PNG and Base64
+    return ConvertPixelsToBase64(ThumbnailData, ThumbnailSize, ThumbnailSize);
+}
+
+FString USceneGenieAssetProcessor::ConvertPixelsToBase64(const TArray<FColor>& PixelData, int32 Width, int32 Height)
+{
+    // Convert to PNG using ImageWrapper
+    IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>(FName("ImageWrapper"));
+    TSharedPtr<IImageWrapper> ImageWrapper = ImageWrapperModule.CreateImageWrapper(EImageFormat::PNG);
+    
+    if (!ImageWrapper.IsValid())
+    {
+        UE_LOG(LogTemp, Error, TEXT("ConvertPixelsToBase64: Failed to create image wrapper"));
+        return FString();
+    }
+
+    // Convert FColor array to BGRA byte array
+    TArray<uint8> RawData;
+    RawData.Reserve(PixelData.Num() * 4);
+    for (const FColor& Color : PixelData)
+    {
+        RawData.Add(Color.B);
+        RawData.Add(Color.G);
+        RawData.Add(Color.R);
+        RawData.Add(Color.A);
+    }
+
+    // Set raw data to image wrapper
+    if (!ImageWrapper->SetRaw(RawData.GetData(), RawData.Num(), Width, Height, ERGBFormat::BGRA, 8))
+    {
+        UE_LOG(LogTemp, Error, TEXT("ConvertPixelsToBase64: Failed to set raw data to image wrapper"));
+        return FString();
+    }
+
+    // Get compressed PNG data
+    const TArray64<uint8>& CompressedData = ImageWrapper->GetCompressed();
+    if (CompressedData.Num() == 0)
+    {
+        UE_LOG(LogTemp, Error, TEXT("ConvertPixelsToBase64: Failed to compress image data"));
+        return FString();
+    }
+    
+    // Convert TArray64 to TArray for Base64 encoding
+    TArray<uint8> CompressedDataArray;
+    CompressedDataArray.SetNum(CompressedData.Num());
+    FMemory::Memcpy(CompressedDataArray.GetData(), CompressedData.GetData(), CompressedData.Num());
+    
+    // Encode to Base64
+    return FBase64::Encode(CompressedDataArray);
+}
+
+FString USceneGenieAssetProcessor::GenerateFallbackThumbnail(const FAssetData& AssetData)
+{
+    // Create a simple fallback thumbnail with asset type text
+    constexpr uint32 ThumbnailSize = 256;
+    
+    // Create render target for fallback
+    UTextureRenderTarget2D* RenderTarget = NewObject<UTextureRenderTarget2D>();
+    if (!RenderTarget)
+    {
+        return FString();
+    }
+    
+    RenderTarget->InitAutoFormat(ThumbnailSize, ThumbnailSize);
+    RenderTarget->UpdateResourceImmediate(true);
+
+    FTextureRenderTargetResource* RenderTargetResource = RenderTarget->GameThread_GetRenderTargetResource();
+    if (!RenderTargetResource)
+    {
+        return FString();
+    }
+
+    // Create canvas and draw fallback content
+    FCanvas Canvas(RenderTargetResource, nullptr, FGameTime(), GMaxRHIFeatureLevel);
+    
+    // Fill with a subtle background color based on asset type
+    FLinearColor BackgroundColor = GetAssetTypeColor(AssetData);
+    Canvas.Clear(BackgroundColor);
+    
+    // Draw asset class name
+    FString AssetTypeName = AssetData.AssetClassPath.GetAssetName().ToString();
+    if (AssetTypeName.IsEmpty())
+    {
+        AssetTypeName = TEXT("Asset");
+    }
+    
+    // Draw text on canvas
+    const UFont* Font = GEngine->GetLargeFont();
+    if (Font)
+    {
+        // Use simplified text rendering for UE 5.6 compatibility
+        FVector2D TextPos = FVector2D(ThumbnailSize * 0.1f, ThumbnailSize * 0.4f); // Center-ish position
+        float Scale = 0.8f; // Fixed scale for simplicity
+        
+        FCanvasTextItem TextItem(TextPos, FText::FromString(AssetTypeName), Font, FLinearColor::White);
+        TextItem.EnableShadow(FLinearColor::Black);
+        TextItem.Scale = FVector2D(Scale, Scale);
+        Canvas.DrawItem(TextItem);
+    }
+    
+    Canvas.Flush_GameThread();
+
+    // Convert to Base64 (same process as main function)
+    TArray<FColor> SurfaceData;
+    if (!RenderTargetResource->ReadPixels(SurfaceData) || SurfaceData.Num() != ThumbnailSize * ThumbnailSize)
+    {
+        return FString();
+    }
+
+    IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>(FName("ImageWrapper"));
+    TSharedPtr<IImageWrapper> ImageWrapper = ImageWrapperModule.CreateImageWrapper(EImageFormat::PNG);
+    
+    if (!ImageWrapper.IsValid())
+    {
+        return FString();
+    }
+
+    TArray<uint8> RawData;
+    RawData.Reserve(SurfaceData.Num() * 4);
+    for (const FColor& Color : SurfaceData)
+    {
+        RawData.Add(Color.B);
+        RawData.Add(Color.G);
+        RawData.Add(Color.R);
+        RawData.Add(Color.A);
+    }
+
+    if (!ImageWrapper->SetRaw(RawData.GetData(), RawData.Num(), ThumbnailSize, ThumbnailSize, ERGBFormat::BGRA, 8))
+    {
+        return FString();
+    }
+
+    const TArray64<uint8>& CompressedData = ImageWrapper->GetCompressed();
+    if (CompressedData.Num() == 0)
+    {
+        return FString();
+    }
+    
+    TArray<uint8> CompressedDataArray;
+    CompressedDataArray.SetNum(CompressedData.Num());
+    FMemory::Memcpy(CompressedDataArray.GetData(), CompressedData.GetData(), CompressedData.Num());
+    
+    UE_LOG(LogTemp, Log, TEXT("GenerateFallbackThumbnail: Generated fallback thumbnail for %s"), *AssetData.GetObjectPathString());
+    return FBase64::Encode(CompressedDataArray);
+}
+
+FLinearColor USceneGenieAssetProcessor::GetAssetTypeColor(const FAssetData& AssetData)
+{
+    // Return different colors based on asset type for visual distinction
+    FString AssetTypeName = AssetData.AssetClassPath.GetAssetName().ToString();
+    
+    if (AssetTypeName.Contains(TEXT("StaticMesh")))
+    {
+        return FLinearColor(0.2f, 0.4f, 0.8f, 1.0f); // Blue
+    }
+    else if (AssetTypeName.Contains(TEXT("SkeletalMesh")))
+    {
+        return FLinearColor(0.8f, 0.4f, 0.2f, 1.0f); // Orange
+    }
+    else if (AssetTypeName.Contains(TEXT("Texture")))
+    {
+        return FLinearColor(0.4f, 0.8f, 0.2f, 1.0f); // Green
+    }
+    else if (AssetTypeName.Contains(TEXT("Material")))
+    {
+        return FLinearColor(0.8f, 0.2f, 0.8f, 1.0f); // Magenta
+    }
+    else if (AssetTypeName.Contains(TEXT("Blueprint")))
+    {
+        return FLinearColor(0.2f, 0.8f, 0.8f, 1.0f); // Cyan
+    }
+    else if (AssetTypeName.Contains(TEXT("Animation")))
+    {
+        return FLinearColor(0.8f, 0.8f, 0.2f, 1.0f); // Yellow
+    }
+    else
+    {
+        return FLinearColor(0.4f, 0.4f, 0.4f, 1.0f); // Gray for unknown types
+    }
+}
+
+// ========================================
+// THUMBNAIL CACHE IMPLEMENTATION
+// ========================================
+
+void USceneGenieAssetProcessor::InitializeThumbnailCache()
+{
+    if (bCacheInitialized)
+    {
+        return;
+    }
+    
+    // Clear any existing cache
+    ThumbnailCache.Empty();
+    
+    // Set up asset registry delegate to monitor asset changes
+    if (FAssetRegistryModule* AssetRegistryModule = FModuleManager::GetModulePtr<FAssetRegistryModule>("AssetRegistry"))
+    {
+        IAssetRegistry& AssetRegistry = AssetRegistryModule->Get();
+        
+        // Register delegates for asset changes
+        AssetRegistry.OnAssetRemoved().AddLambda([](const FAssetData& AssetData)
+        {
+            RemoveAssetFromCache(AssetData.GetObjectPathString());
+        });
+        
+        AssetRegistry.OnAssetUpdated().AddLambda([](const FAssetData& AssetData)
+        {
+            // Remove from cache when asset is updated so it regenerates
+            RemoveAssetFromCache(AssetData.GetObjectPathString());
+        });
+    }
+    
+    bCacheInitialized = true;
+    UE_LOG(LogTemp, Log, TEXT("ThumbnailCache: Initialized with MaxSize=%d, ExpirationMinutes=%.1f"), MaxCacheSize, CacheExpirationMinutes);
+}
+
+FString USceneGenieAssetProcessor::GenerateAssetThumbnailWithCache(const FAssetData& AssetData)
+{
+    InitializeThumbnailCache();
+    
+    FString AssetPath = AssetData.GetObjectPathString();
+    
+    // Check if thumbnail exists in cache
+    if (FThumbnailCacheEntry* CacheEntry = ThumbnailCache.Find(AssetPath))
+    {
+        // Check if cache entry is still valid
+        if (!CacheEntry->IsExpired(CacheExpirationMinutes))
+        {
+            CacheEntry->UpdateAccess();
+            UE_LOG(LogTemp, VeryVerbose, TEXT("ThumbnailCache: Cache HIT for %s"), *AssetPath);
+            return CacheEntry->ThumbnailBase64;
+        }
+        else
+        {
+            // Remove expired entry
+            ThumbnailCache.Remove(AssetPath);
+            UE_LOG(LogTemp, VeryVerbose, TEXT("ThumbnailCache: Expired entry removed for %s"), *AssetPath);
+        }
+    }
+    
+    UE_LOG(LogTemp, VeryVerbose, TEXT("ThumbnailCache: Cache MISS for %s"), *AssetPath);
+    
+    // Generate new thumbnail
+    FString NewThumbnail = GenerateAssetThumbnail(AssetData);
+    
+    // Add to cache if generation was successful
+    if (!NewThumbnail.IsEmpty())
+    {
+        // Validate cache size before adding
+        ValidateCacheSize();
+        
+        // Add to cache
+        ThumbnailCache.Add(AssetPath, FThumbnailCacheEntry(NewThumbnail));
+        UE_LOG(LogTemp, VeryVerbose, TEXT("ThumbnailCache: Added to cache %s (Size: %d)"), *AssetPath, ThumbnailCache.Num());
+    }
+    
+    return NewThumbnail;
+}
+
+void USceneGenieAssetProcessor::ClearThumbnailCache()
+{
+    int32 ClearedCount = ThumbnailCache.Num();
+    ThumbnailCache.Empty();
+    UE_LOG(LogTemp, Log, TEXT("ThumbnailCache: Cleared %d entries"), ClearedCount);
+}
+
+void USceneGenieAssetProcessor::CleanupExpiredCache()
+{
+    TArray<FString> ExpiredKeys;
+    
+    for (const auto& CachePair : ThumbnailCache)
+    {
+        if (CachePair.Value.IsExpired(CacheExpirationMinutes))
+        {
+            ExpiredKeys.Add(CachePair.Key);
+        }
+    }
+    
+    for (const FString& ExpiredKey : ExpiredKeys)
+    {
+        ThumbnailCache.Remove(ExpiredKey);
+    }
+    
+    if (ExpiredKeys.Num() > 0)
+    {
+        UE_LOG(LogTemp, Log, TEXT("ThumbnailCache: Cleaned up %d expired entries"), ExpiredKeys.Num());
+    }
+}
+
+void USceneGenieAssetProcessor::RemoveAssetFromCache(const FString& AssetPath)
+{
+    if (ThumbnailCache.Remove(AssetPath) > 0)
+    {
+        UE_LOG(LogTemp, VeryVerbose, TEXT("ThumbnailCache: Removed %s from cache"), *AssetPath);
+    }
+}
+
+void USceneGenieAssetProcessor::SetCacheSettings(int32 InMaxCacheSize, float InCacheExpirationMinutes)
+{
+    MaxCacheSize = FMath::Max(1, InMaxCacheSize);
+    CacheExpirationMinutes = FMath::Max(1.0f, InCacheExpirationMinutes);
+    
+    UE_LOG(LogTemp, Log, TEXT("ThumbnailCache: Settings updated - MaxSize=%d, ExpirationMinutes=%.1f"), MaxCacheSize, CacheExpirationMinutes);
+    
+    // Validate current cache size with new settings
+    ValidateCacheSize();
+}
+
+void USceneGenieAssetProcessor::EvictLeastRecentlyUsed()
+{
+    if (ThumbnailCache.Num() <= MaxCacheSize)
+    {
+        return;
+    }
+    
+    // Find least recently used entries
+    TArray<TPair<FString, FDateTime>> AccessTimes;
+    for (const auto& CachePair : ThumbnailCache)
+    {
+        AccessTimes.Add(TPair<FString, FDateTime>(CachePair.Key, CachePair.Value.LastAccessTime));
+    }
+    
+    // Sort by access time (oldest first)
+    AccessTimes.Sort([](const TPair<FString, FDateTime>& A, const TPair<FString, FDateTime>& B)
+    {
+        return A.Value < B.Value;
+    });
+    
+    // Remove oldest entries until we're within limit
+    int32 EntriesToRemove = ThumbnailCache.Num() - MaxCacheSize;
+    for (int32 i = 0; i < EntriesToRemove && i < AccessTimes.Num(); ++i)
+    {
+        ThumbnailCache.Remove(AccessTimes[i].Key);
+    }
+    
+    UE_LOG(LogTemp, Log, TEXT("ThumbnailCache: Evicted %d LRU entries"), EntriesToRemove);
+}
+
+void USceneGenieAssetProcessor::ValidateCacheSize()
+{
+    // Clean up expired entries first
+    CleanupExpiredCache();
+    
+    // Then evict LRU if still over limit
+    if (ThumbnailCache.Num() > MaxCacheSize)
+    {
+        EvictLeastRecentlyUsed();
+    }
 }
 
 #undef LOCTEXT_NAMESPACE

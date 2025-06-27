@@ -134,20 +134,56 @@ void SSceneGeniePanel::Construct(const FArguments& InArgs)
 							SAssignNew(PromptInputBox, SMultiLineEditableTextBox)
 							.HintText(LOCTEXT("PromptHint", "Enter your prompt here, or drag assets..."))
 							.OnTextChanged(this, &SSceneGeniePanel::OnPromptTextChanged)
+							.AutoWrapText(true)
 						]
 						+ SSplitter::Slot()
 						.Value(0.4f)
 						[
-							SAssignNew(AssetListView, SListView<TSharedPtr<FSceneGenieAssetData>>)
-							.ListItemsSource(&DroppedAssets)
-							.OnGenerateRow(this, &SSceneGeniePanel::OnGenerateRowForAssetList)
-							.HeaderRow
-							(
-								SNew(SHeaderRow)
-								+ SHeaderRow::Column("AssetName").DefaultLabel(LOCTEXT("AssetNameHeader", "Asset Name")).FillWidth(0.5f)
-								+ SHeaderRow::Column("AssetType").DefaultLabel(LOCTEXT("AssetTypeHeader", "Type")).FillWidth(0.25f)
-								+ SHeaderRow::Column("AssetClass").DefaultLabel(LOCTEXT("AssetClassHeader", "Class")).FillWidth(0.25f)
-							)
+							SNew(SVerticalBox)
+							+ SVerticalBox::Slot()
+							.AutoHeight()
+							.Padding(5, 3, 5, 2)
+							[
+								SNew(SHorizontalBox)
+								+ SHorizontalBox::Slot()
+								.FillWidth(1.0f)
+								[
+									SNew(STextBlock)
+									.Text(LOCTEXT("DroppedAssetsLabel", "Dropped Assets:"))
+									.Font(FAppStyle::GetFontStyle("ContentBrowser.TopBar.Font"))
+									.ColorAndOpacity(FLinearColor(0.9f, 0.9f, 0.9f, 1.0f))
+								]
+								+ SHorizontalBox::Slot()
+								.AutoWidth()
+								[
+									SNew(STextBlock)
+									.Text_Lambda([this]() -> FText {
+										return FText::AsNumber(DroppedAssets.Num());
+									})
+									.Font(FAppStyle::GetFontStyle("ContentBrowser.TopBar.Font"))
+									.ColorAndOpacity(FLinearColor(0.6f, 0.6f, 0.6f, 1.0f))
+								]
+							]
+							+ SVerticalBox::Slot()
+							.FillHeight(1.0f)
+							[
+								SNew(SBorder)
+								.BorderImage(FAppStyle::GetBrush("ToolPanel.DarkGroupBorder"))
+								.BorderBackgroundColor(FLinearColor(0.02f, 0.02f, 0.02f, 1.0f))
+								.Padding(4)
+								[
+									SAssignNew(AssetTileView, STileView<TSharedPtr<FSceneGenieAssetData>>)
+									.ListItemsSource(&DroppedAssets)
+									.OnGenerateTile(this, &SSceneGeniePanel::OnGenerateTileForAssetList)
+									.ItemHeight(96)
+									.ItemWidth(84)
+									.ItemAlignment(EListItemAlignment::LeftAligned)
+									.SelectionMode(ESelectionMode::Single)
+									.ScrollbarVisibility(EVisibility::Visible)
+									.ClearSelectionOnClick(false)
+									.WheelScrollMultiplier(2)
+								]
+							]
 						]
 					]
 				]
@@ -223,29 +259,57 @@ FReply SSceneGeniePanel::OnDrop(const FGeometry& MyGeometry, const FDragDropEven
 	TSharedPtr<FAssetDragDropOp> AssetDragDropOp = DragDropEvent.GetOperationAs<FAssetDragDropOp>();
 	if (AssetDragDropOp)
 	{
+		bool bAnyAssetAdded = false;
+		
 		for (const FAssetData& Asset : AssetDragDropOp->GetAssets())
 		{
+			// Validate asset data first
+			if (!Asset.IsValid() || Asset.IsRedirector())
+			{
+				UE_LOG(LogTemp, Warning, TEXT("Skipping invalid or redirector asset: %s"), *Asset.GetObjectPathString());
+				continue;
+			}
+
 			// Process the asset using the asset processor
 			TSharedPtr<FSceneGenieAssetData> ProcessedAssetData = USceneGenieAssetProcessor::ProcessAsset(Asset);
 			
-			if (ProcessedAssetData.IsValid())
+			// Validate processed asset data thoroughly
+			if (ProcessedAssetData.IsValid() && ProcessedAssetData.Get() && 
+				!ProcessedAssetData->AssetName.IsEmpty() && 
+				!ProcessedAssetData->AssetPath.IsEmpty())
 			{
 				// Analyze enhanced properties
 				AnalyzeAssetProperties(ProcessedAssetData);
 				
-				DroppedAssets.Add(ProcessedAssetData);
-				FString AssetTypeString = UEnum::GetValueAsString(ProcessedAssetData->AssetType);
-				UE_LOG(LogTemp, Log, TEXT("Processed asset: %s, Type: %s"), 
-					*ProcessedAssetData->AssetName, 
-					*AssetTypeString);
+				// Double-check the asset data is still valid after analysis
+				if (ProcessedAssetData.IsValid() && ProcessedAssetData.Get())
+				{
+					DroppedAssets.Add(ProcessedAssetData);
+					FString AssetTypeString = UEnum::GetValueAsString(ProcessedAssetData->AssetType);
+					UE_LOG(LogTemp, Log, TEXT("Successfully processed asset: %s, Type: %s"), 
+						*ProcessedAssetData->AssetName, 
+						*AssetTypeString);
+					bAnyAssetAdded = true;
+				}
+				else
+				{
+					UE_LOG(LogTemp, Warning, TEXT("Asset data became invalid after analysis: %s"), *Asset.GetObjectPathString());
+				}
 			}
 			else
 			{
-				UE_LOG(LogTemp, Warning, TEXT("Failed to process asset: %s"), *Asset.GetObjectPathString());
+				UE_LOG(LogTemp, Warning, TEXT("Failed to process asset or invalid processed data: %s"), *Asset.GetObjectPathString());
 			}
 		}
 
-		AssetListView->RequestListRefresh();
+		// Only refresh if we actually added assets
+		if (bAnyAssetAdded && AssetTileView.IsValid())
+		{
+			AssetTileView->RequestListRefresh();
+			AssetTileView->ScrollToBottom();
+			UE_LOG(LogTemp, Log, TEXT("Refreshed tile view with %d total assets"), DroppedAssets.Num());
+		}
+		
 		return FReply::Handled();
 	}
 	return FReply::Unhandled();
@@ -714,6 +778,12 @@ FReply SSceneGeniePanel::UseLocalApi()
 	// Log the full JSON payload
 	UE_LOG(LogTemp, Log, TEXT("Scene Genie local API payload: %s"), *JsonPayload);
 	
+	// Log detailed asset data being sent to local API
+	FString DetailedAssetsJson = USceneGenieAssetProcessor::ConvertAssetsToJson(DroppedAssets);
+	UE_LOG(LogTemp, Log, TEXT("=== DETAILED ASSET DATA BEING SENT TO LOCAL API ==="));
+	UE_LOG(LogTemp, Log, TEXT("%s"), *DetailedAssetsJson);
+	UE_LOG(LogTemp, Log, TEXT("=== END DETAILED ASSET DATA ==="));
+	
 	// Create an HTTP request
 	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> HttpRequest = FHttpModule::Get().CreateRequest();
 	HttpRequest->SetVerb("POST");
@@ -948,7 +1018,21 @@ void SSceneGeniePanel::OnPromptTextChanged(const FText& InText)
 FReply SSceneGeniePanel::ClearAssets()
 {
 	DroppedAssets.Empty();
-	AssetListView->RequestListRefresh();
+	
+	// Clean up thumbnail cache to prevent memory leaks
+	CleanupThumbnailCache();
+	
+	// Refresh both views
+	if (AssetListView.IsValid())
+	{
+		AssetListView->RequestListRefresh();
+	}
+	if (AssetTileView.IsValid())
+	{
+		AssetTileView->RequestListRefresh();
+	}
+	
+	UE_LOG(LogTemp, Log, TEXT("Cleared all assets and cleaned up thumbnail cache"));
 	return FReply::Handled();
 }
 
@@ -1181,6 +1265,13 @@ FSceneGenieContext SSceneGeniePanel::GatherSceneContext() const
 					FBox Bounds = SelectedActor->GetComponentsBoundingBox();
 					ActorInfo.BoundsMin = Bounds.Min;
 					ActorInfo.BoundsMax = Bounds.Max;
+					
+					// Calculate pivot offset (from bounds center to actor location)
+					FVector BoundsCenter = Bounds.GetCenter();
+					ActorInfo.PivotOffset = SelectedActor->GetActorLocation() - BoundsCenter;
+					
+					// Get actor rotation
+					ActorInfo.Rotation = SelectedActor->GetActorRotation();
 					
 					Context.SelectedActors.Add(ActorInfo);
 				}
@@ -1961,6 +2052,304 @@ FString SSceneGeniePanel::CaptureViewportScreenshot(FLevelEditorViewportClient* 
 	FString Base64String = FBase64::Encode(CompressedDataArray);
 	
 	return Base64String;
+}
+
+TSharedRef<ITableRow> SSceneGeniePanel::OnGenerateTileForAssetList(TSharedPtr<FSceneGenieAssetData> InItem, const TSharedRef<STableViewBase>& OwnerTable)
+{
+	// More robust null check
+	if (!InItem.IsValid() || !InItem.Get())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Invalid asset data in OnGenerateTileForAssetList"));
+		return SNew(STableRow<TSharedPtr<FSceneGenieAssetData>>, OwnerTable)
+		[
+			SNew(SBox)
+			.WidthOverride(82)
+			.HeightOverride(96)
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("InvalidAsset", "Invalid Asset"))
+				.Justification(ETextJustify::Center)
+			]
+		];
+	}
+
+	// Get or create thumbnail brush
+	const FSlateBrush* ThumbnailBrush = nullptr;
+	
+	if (!InItem->ThumbnailBase64.IsEmpty())
+	{
+		// Check cache first
+		FString AssetPath = InItem->AssetPath;
+		if (TSharedPtr<FSlateBrush>* CachedBrush = ThumbnailBrushCache.Find(AssetPath))
+		{
+			// Verify cached brush is still valid
+			if (CachedBrush->IsValid() && CachedBrush->Get())
+			{
+				ThumbnailBrush = CachedBrush->Get();
+			}
+			else
+			{
+				// Remove invalid cached brush
+				ThumbnailBrushCache.Remove(AssetPath);
+			}
+		}
+		
+		// Create new brush if not cached or cache was invalid
+		if (!ThumbnailBrush)
+		{
+			TSharedPtr<FSlateBrush> NewBrush = CreateBrushFromBase64(InItem->ThumbnailBase64);
+			if (NewBrush.IsValid())
+			{
+				ThumbnailBrushCache.Add(AssetPath, NewBrush);
+				ThumbnailBrush = NewBrush.Get();
+			}
+		}
+	}
+	
+	// Use fallback if no thumbnail available or creation failed
+	if (!ThumbnailBrush)
+	{
+		ThumbnailBrush = GetFallbackBrushForAssetType(InItem->AssetType);
+	}
+
+	// Create asset type display string
+	FString AssetTypeStr = TEXT("Asset");
+	UEnum* AssetTypeEnum = StaticEnum<ESceneGenieAssetType>();
+	if (AssetTypeEnum)
+	{
+		AssetTypeStr = AssetTypeEnum->GetNameStringByValue(static_cast<int64>(InItem->AssetType));
+		AssetTypeStr.RemoveFromStart(TEXT("ESceneGenieAssetType::"));
+	}
+
+	// Prepare asset name for display - truncate if too long
+	FString DisplayName = InItem->AssetName;
+	if (DisplayName.Len() > 12)
+	{
+		DisplayName = DisplayName.Left(9) + TEXT("...");
+	}
+
+	return SNew(STableRow<TSharedPtr<FSceneGenieAssetData>>, OwnerTable)
+		.Padding(FMargin(4))
+		.ToolTipText(FText::Format(LOCTEXT("AssetTooltip", "{0}\nType: {1}\nPath: {2}"), 
+			FText::FromString(InItem->AssetName),
+			FText::FromString(AssetTypeStr),
+			FText::FromString(InItem->AssetPath)))
+		[
+			SNew(SBox)
+			.WidthOverride(84)
+			.HeightOverride(96)
+			[
+				SNew(SVerticalBox)
+				
+				// Thumbnail area - no borders to avoid white outline
+				+ SVerticalBox::Slot()
+				.FillHeight(1.0f)
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				.Padding(4, 4, 4, 2)
+				[
+					SNew(SBox)
+					.WidthOverride(64)
+					.HeightOverride(64)
+					[
+						SNew(SImage)
+						.Image(ThumbnailBrush)
+						.ColorAndOpacity(FLinearColor::White)
+					]
+				]
+				
+				// Asset name area - simple background
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.HAlign(HAlign_Fill)
+				.Padding(4, 2, 4, 4)
+				[
+					SNew(SBorder)
+					.BorderImage(FAppStyle::GetBrush("NoBorder"))
+					.BorderBackgroundColor(FLinearColor(0.05f, 0.05f, 0.05f, 0.7f))
+					.Padding(FMargin(4, 2))
+					[
+						SNew(SBox)
+						.HeightOverride(20)
+						[
+							SNew(STextBlock)
+							.Text(FText::FromString(DisplayName))
+							.Font(FAppStyle::GetFontStyle("SmallFont"))
+							.ColorAndOpacity(FLinearColor(0.9f, 0.9f, 0.9f, 1.0f))
+							.Justification(ETextJustify::Center)
+							.AutoWrapText(false)
+							.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+						]
+					]
+				]
+			]
+		];
+}
+
+TSharedPtr<FSlateBrush> SSceneGeniePanel::CreateBrushFromBase64(const FString& Base64Data) const
+{
+	if (Base64Data.IsEmpty())
+	{
+		UE_LOG(LogTemp, VeryVerbose, TEXT("CreateBrushFromBase64: Empty Base64 data"));
+		return nullptr;
+	}
+
+	// Decode Base64 to binary data
+	TArray<uint8> BinaryData;
+	if (!FBase64::Decode(Base64Data, BinaryData) || BinaryData.Num() == 0)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("CreateBrushFromBase64: Failed to decode Base64 thumbnail data"));
+		return nullptr;
+	}
+
+	// Create texture from binary data using transient package to prevent GC
+	UTexture2D* Texture = NewObject<UTexture2D>(GetTransientPackage(), NAME_None, RF_Transient);
+	if (!Texture)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("CreateBrushFromBase64: Failed to create texture object"));
+		return nullptr;
+	}
+
+	// Try to import the image data using ImageWrapper
+	IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>(FName("ImageWrapper"));
+	TSharedPtr<IImageWrapper> ImageWrapper = ImageWrapperModule.CreateImageWrapper(EImageFormat::PNG);
+	
+	if (!ImageWrapper.IsValid())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("CreateBrushFromBase64: Failed to create image wrapper"));
+		return nullptr;
+	}
+
+	if (!ImageWrapper->SetCompressed(BinaryData.GetData(), BinaryData.Num()))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("CreateBrushFromBase64: Failed to set compressed image data (size: %d)"), BinaryData.Num());
+		return nullptr;
+	}
+
+	// Get the raw image data
+	TArray64<uint8> RawData;
+	if (!ImageWrapper->GetRaw(ERGBFormat::BGRA, 8, RawData) || RawData.Num() == 0)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("CreateBrushFromBase64: Failed to get raw image data"));
+		return nullptr;
+	}
+
+	// Set up texture properties
+	int32 Width = ImageWrapper->GetWidth();
+	int32 Height = ImageWrapper->GetHeight();
+	
+	if (Width <= 0 || Height <= 0 || Width > 2048 || Height > 2048)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("CreateBrushFromBase64: Invalid image dimensions: %dx%d"), Width, Height);
+		return nullptr;
+	}
+
+	// Initialize texture with proper settings
+	Texture->SetPlatformData(new FTexturePlatformData());
+	Texture->GetPlatformData()->SizeX = Width;
+	Texture->GetPlatformData()->SizeY = Height;
+	Texture->GetPlatformData()->SetNumSlices(1);
+	Texture->GetPlatformData()->PixelFormat = PF_B8G8R8A8;
+
+	// Proper texture settings for UI
+	Texture->SRGB = true;
+	Texture->CompressionSettings = TextureCompressionSettings::TC_EditorIcon;
+	Texture->MipGenSettings = TextureMipGenSettings::TMGS_NoMipmaps;
+	Texture->LODGroup = TextureGroup::TEXTUREGROUP_UI;
+
+	// Create mip
+	FTexture2DMipMap* Mip = new FTexture2DMipMap();
+	Texture->GetPlatformData()->Mips.Add(Mip);
+	Mip->SizeX = Width;
+	Mip->SizeY = Height;
+
+	// Copy the image data safely
+	Mip->BulkData.Lock(LOCK_READ_WRITE);
+	void* TextureData = Mip->BulkData.Realloc(RawData.Num());
+	if (TextureData && RawData.Num() > 0)
+	{
+		FMemory::Memcpy(TextureData, RawData.GetData(), RawData.Num());
+	}
+	else
+	{
+		UE_LOG(LogTemp, Warning, TEXT("CreateBrushFromBase64: Failed to allocate texture data"));
+		Mip->BulkData.Unlock();
+		return nullptr;
+	}
+	Mip->BulkData.Unlock();
+
+	// Update texture resource on render thread
+	Texture->UpdateResource();
+
+	// Add to root to prevent garbage collection
+	Texture->AddToRoot();
+
+	// Track rooted texture for cleanup
+	RootedTextures.Add(Texture);
+
+	// Create brush from texture with proper tiling
+	TSharedPtr<FSlateBrush> NewBrush = MakeShareable(new FSlateImageBrush(
+		Texture, 
+		FVector2D(64, 64), 
+		FLinearColor::White,
+		ESlateBrushTileType::NoTile
+	));
+	
+	UE_LOG(LogTemp, VeryVerbose, TEXT("CreateBrushFromBase64: Successfully created brush %dx%d"), Width, Height);
+	return NewBrush;
+}
+
+const FSlateBrush* SSceneGeniePanel::GetFallbackBrushForAssetType(ESceneGenieAssetType AssetType) const
+{
+	// Return appropriate fallback brushes based on asset type
+	switch (AssetType)
+	{
+		case ESceneGenieAssetType::StaticMesh:
+			return FAppStyle::GetBrush("ClassIcon.StaticMeshComponent");
+		case ESceneGenieAssetType::SkeletalMesh:
+			return FAppStyle::GetBrush("ClassIcon.SkeletalMeshComponent");
+		case ESceneGenieAssetType::Texture:
+			return FAppStyle::GetBrush("ClassIcon.Texture2D");
+		case ESceneGenieAssetType::Material:
+			return FAppStyle::GetBrush("ClassIcon.Material");
+		case ESceneGenieAssetType::Blueprint:
+			return FAppStyle::GetBrush("ClassIcon.Blueprint");
+		case ESceneGenieAssetType::Animation:
+			return FAppStyle::GetBrush("ClassIcon.AnimSequence");
+		case ESceneGenieAssetType::ParticleSystem:
+			return FAppStyle::GetBrush("ClassIcon.ParticleSystem");
+		case ESceneGenieAssetType::Niagara:
+			return FAppStyle::GetBrush("ClassIcon.NiagaraSystem");
+		case ESceneGenieAssetType::SoundCue:
+			return FAppStyle::GetBrush("ClassIcon.SoundCue");
+		case ESceneGenieAssetType::LevelSequence:
+			return FAppStyle::GetBrush("ClassIcon.LevelSequence");
+		case ESceneGenieAssetType::Landscape:
+			return FAppStyle::GetBrush("ClassIcon.Landscape");
+		default:
+			return FAppStyle::GetBrush("ClassIcon.Default");
+	}
+}
+
+SSceneGeniePanel::~SSceneGeniePanel()
+{
+	CleanupThumbnailCache();
+}
+
+void SSceneGeniePanel::CleanupThumbnailCache()
+{
+	// Clear the brush cache
+	ThumbnailBrushCache.Empty();
+
+	// Remove all rooted textures from root to allow garbage collection
+	for (UTexture2D* Texture : RootedTextures)
+	{
+		if (IsValid(Texture))
+		{
+			Texture->RemoveFromRoot();
+		}
+	}
+	RootedTextures.Empty();
 }
 
 #undef LOCTEXT_NAMESPACE

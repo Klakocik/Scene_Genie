@@ -186,6 +186,12 @@ struct SCENE_GENIE_API FSceneGenieAssetData
 	FVector BoxExtent = FVector::ZeroVector;
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Asset Data")
+	FVector PivotOffset = FVector::ZeroVector; // Offset from bounding box center to pivot
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Asset Data")
+	FString ThumbnailBase64; // Base64 encoded thumbnail image
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Asset Data")
 	ESceneGenieAssetType AssetType = ESceneGenieAssetType::Other;
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Asset Data")
@@ -500,6 +506,78 @@ public:
 	
 	/** Convert all assets to JSON format for LLM prompt */
 	static FString ConvertAssetsToJson(const TArray<TSharedPtr<FSceneGenieAssetData>>& Assets);
+	
+	/** Generate thumbnail for asset and encode to base64 */
+	static FString GenerateAssetThumbnail(const FAssetData& AssetData);
+	
+	/** Generate thumbnail with caching support */
+	static FString GenerateAssetThumbnailWithCache(const FAssetData& AssetData);
+	
+	/** Generate thumbnail directly from texture data */
+	static FString GenerateTextureDirectThumbnail(class UTexture2D* Texture);
+	
+	/** Generate thumbnail using Content Browser's thumbnail system */
+	static FString GenerateContentBrowserThumbnail(const FAssetData& AssetData);
+	
+	/** Convert pixel array to Base64 encoded PNG */
+	static FString ConvertPixelsToBase64(const TArray<FColor>& PixelData, int32 Width, int32 Height);
+	
+	/** Generate fallback thumbnail for assets without proper renderer */
+	static FString GenerateFallbackThumbnail(const FAssetData& AssetData);
+	
+	/** Get color associated with asset type for fallback thumbnails */
+	static FLinearColor GetAssetTypeColor(const FAssetData& AssetData);
+	
+	/** Cache management functions */
+	static void InitializeThumbnailCache();
+	static void ClearThumbnailCache();
+	static void CleanupExpiredCache();
+	static void RemoveAssetFromCache(const FString& AssetPath);
+	static void SetCacheSettings(int32 MaxCacheSize, float CacheExpirationMinutes);
+	
+private:
+	/** Cache data structures */
+	struct FThumbnailCacheEntry
+	{
+		FString ThumbnailBase64;
+		FDateTime CreationTime;
+		FDateTime LastAccessTime;
+		int32 AccessCount;
+		
+		FThumbnailCacheEntry()
+			: CreationTime(FDateTime::Now())
+			, LastAccessTime(FDateTime::Now())
+			, AccessCount(1)
+		{}
+		
+		FThumbnailCacheEntry(const FString& InThumbnail)
+			: ThumbnailBase64(InThumbnail)
+			, CreationTime(FDateTime::Now())
+			, LastAccessTime(FDateTime::Now())
+			, AccessCount(1)
+		{}
+		
+		void UpdateAccess()
+		{
+			LastAccessTime = FDateTime::Now();
+			AccessCount++;
+		}
+		
+		bool IsExpired(float ExpirationMinutes) const
+		{
+			FTimespan Age = FDateTime::Now() - CreationTime;
+			return Age.GetTotalMinutes() > ExpirationMinutes;
+		}
+	};
+	
+	static TMap<FString, FThumbnailCacheEntry> ThumbnailCache;
+	static int32 MaxCacheSize;
+	static float CacheExpirationMinutes;
+	static bool bCacheInitialized;
+	
+	/** Internal cache management */
+	static void EvictLeastRecentlyUsed();
+	static void ValidateCacheSize();
 };
 
 USTRUCT(BlueprintType)
@@ -814,6 +892,14 @@ struct SCENE_GENIE_API FSceneGenieSelectedActorInfo
     UPROPERTY(BlueprintReadWrite, Category = "Selected Actor")
     FVector BoundsMax = FVector::ZeroVector;
 
+    /** Pivot offset from bounds center */
+    UPROPERTY(BlueprintReadWrite, Category = "Selected Actor")
+    FVector PivotOffset = FVector::ZeroVector;
+    
+    /** Actor rotation */
+    UPROPERTY(BlueprintReadWrite, Category = "Selected Actor")
+    FRotator Rotation = FRotator::ZeroRotator;
+
     /** Convert to JSON */
     TSharedPtr<FJsonObject> ToJson() const
     {
@@ -822,22 +908,34 @@ struct SCENE_GENIE_API FSceneGenieSelectedActorInfo
         JsonObject->SetStringField("type", Type);
         
         TSharedPtr<FJsonObject> PosObj = MakeShared<FJsonObject>();
-        PosObj->SetNumberField("x", Position.X);
-        PosObj->SetNumberField("y", Position.Y);
-        PosObj->SetNumberField("z", Position.Z);
+        PosObj->SetNumberField("x", FMath::RoundToFloat(Position.X * 100.0f) / 100.0f);
+        PosObj->SetNumberField("y", FMath::RoundToFloat(Position.Y * 100.0f) / 100.0f);
+        PosObj->SetNumberField("z", FMath::RoundToFloat(Position.Z * 100.0f) / 100.0f);
         JsonObject->SetObjectField("position", PosObj);
         
         TSharedPtr<FJsonObject> BoundsMinObj = MakeShared<FJsonObject>();
-        BoundsMinObj->SetNumberField("x", BoundsMin.X);
-        BoundsMinObj->SetNumberField("y", BoundsMin.Y);
-        BoundsMinObj->SetNumberField("z", BoundsMin.Z);
+        BoundsMinObj->SetNumberField("x", FMath::RoundToFloat(BoundsMin.X * 100.0f) / 100.0f);
+        BoundsMinObj->SetNumberField("y", FMath::RoundToFloat(BoundsMin.Y * 100.0f) / 100.0f);
+        BoundsMinObj->SetNumberField("z", FMath::RoundToFloat(BoundsMin.Z * 100.0f) / 100.0f);
         JsonObject->SetObjectField("boundsMin", BoundsMinObj);
         
         TSharedPtr<FJsonObject> BoundsMaxObj = MakeShared<FJsonObject>();
-        BoundsMaxObj->SetNumberField("x", BoundsMax.X);
-        BoundsMaxObj->SetNumberField("y", BoundsMax.Y);
-        BoundsMaxObj->SetNumberField("z", BoundsMax.Z);
+        BoundsMaxObj->SetNumberField("x", FMath::RoundToFloat(BoundsMax.X * 100.0f) / 100.0f);
+        BoundsMaxObj->SetNumberField("y", FMath::RoundToFloat(BoundsMax.Y * 100.0f) / 100.0f);
+        BoundsMaxObj->SetNumberField("z", FMath::RoundToFloat(BoundsMax.Z * 100.0f) / 100.0f);
         JsonObject->SetObjectField("boundsMax", BoundsMaxObj);
+        
+        TSharedPtr<FJsonObject> PivotObj = MakeShared<FJsonObject>();
+        PivotObj->SetNumberField("x", FMath::RoundToFloat(PivotOffset.X * 100.0f) / 100.0f);
+        PivotObj->SetNumberField("y", FMath::RoundToFloat(PivotOffset.Y * 100.0f) / 100.0f);
+        PivotObj->SetNumberField("z", FMath::RoundToFloat(PivotOffset.Z * 100.0f) / 100.0f);
+        JsonObject->SetObjectField("pivotOffset", PivotObj);
+        
+        TSharedPtr<FJsonObject> RotationObj = MakeShared<FJsonObject>();
+        RotationObj->SetNumberField("pitch", FMath::RoundToFloat(Rotation.Pitch * 100.0f) / 100.0f);
+        RotationObj->SetNumberField("yaw", FMath::RoundToFloat(Rotation.Yaw * 100.0f) / 100.0f);
+        RotationObj->SetNumberField("roll", FMath::RoundToFloat(Rotation.Roll * 100.0f) / 100.0f);
+        JsonObject->SetObjectField("rotation", RotationObj);
         
         return JsonObject;
     }

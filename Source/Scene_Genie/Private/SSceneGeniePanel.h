@@ -6,6 +6,7 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Input/Reply.h"
 #include "Widgets/Views/SListView.h"
+#include "Widgets/Views/STileView.h"
 #include "SceneGenieData.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
 #include "Widgets/Input/SComboBox.h"
@@ -13,6 +14,8 @@
 #include "Engine/Texture2D.h"
 #include "ImageUtils.h"
 #include "Misc/Base64.h"
+#include "Widgets/Images/SImage.h"
+#include "Brushes/SlateImageBrush.h"
 
 class SSceneGeniePanel : public SCompoundWidget
 {
@@ -38,6 +41,9 @@ private:
 
 	/** Handler for generating a row in the asset list view */
 	TSharedRef<ITableRow> OnGenerateRowForAssetList(TSharedPtr<FSceneGenieAssetData> InItem, const TSharedRef<STableViewBase>& OwnerTable);
+
+	/** Handler for generating a tile in the asset tile view */
+	TSharedRef<ITableRow> OnGenerateTileForAssetList(TSharedPtr<FSceneGenieAssetData> InItem, const TSharedRef<STableViewBase>& OwnerTable);
 
 	/** Handler for generating a widget in the LLM selector */
 	TSharedRef<SWidget> OnGenerateWidgetForLLMSelector(TSharedPtr<FString> InItem);
@@ -78,6 +84,9 @@ private:
 	/** The list view widget */
 	TSharedPtr<SListView<TSharedPtr<FSceneGenieAssetData>>> AssetListView;
 
+	/** The tile view widget for thumbnail display */
+	TSharedPtr<STileView<TSharedPtr<FSceneGenieAssetData>>> AssetTileView;
+
 	/** The conversation scroll box */
 	TSharedPtr<SScrollBox> ConversationScrollBox;
 
@@ -117,9 +126,28 @@ private:
 	/** Analyze asset for enhanced properties */
 	void AnalyzeAssetProperties(TSharedPtr<FSceneGenieAssetData> AssetData) const;
 
+	/** Create brush from Base64 encoded image */
+	TSharedPtr<FSlateBrush> CreateBrushFromBase64(const FString& Base64Data) const;
+
+	/** Get fallback brush for asset type */
+	const FSlateBrush* GetFallbackBrushForAssetType(ESceneGenieAssetType AssetType) const;
+
 	/** List of asset IDs placed in this session */
 
 	
 	/** Map of placed actors in this session for action execution */
 	TMap<FString, AActor*> PlacedActorsMap;
+
+	/** Cache of thumbnail brushes to avoid recreating them */
+	mutable TMap<FString, TSharedPtr<FSlateBrush>> ThumbnailBrushCache;
+
+	/** Cache of textures that were added to root to prevent GC */
+	mutable TArray<UTexture2D*> RootedTextures;
+
+public:
+	/** Destructor to clean up rooted textures */
+	virtual ~SSceneGeniePanel();
+
+	/** Clean up thumbnail cache and rooted textures */
+	void CleanupThumbnailCache();
 };
