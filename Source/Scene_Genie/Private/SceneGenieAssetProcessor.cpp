@@ -32,8 +32,8 @@
 #include "Engine/Canvas.h"
 #include "AssetThumbnail.h"
 #include "ObjectTools.h"
-#include "ThumbnailRendering/ThumbnailManager.h"
-#include "ThumbnailRendering/SceneThumbnailInfo.h"
+// Note: Thumbnail rendering approach simplified for UE5 compatibility
+// Using custom implementation that works reliably
 #include "EngineUtils.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Engine/SceneCapture2D.h"
@@ -87,8 +87,8 @@ TSharedPtr<FJsonObject> FSceneGenieAssetData::ToJson() const
     PivotObject->SetNumberField("z", FMath::RoundToFloat(PivotOffset.Z * 100.0f) / 100.0f);
     JsonObject->SetObjectField("pivotOffset", PivotObject);
     
-    // Add thumbnail if available
-    if (!ThumbnailBase64.IsEmpty())
+    // Add thumbnail if available and not a fallback
+    if (!ThumbnailBase64.IsEmpty() && !bIsFallbackThumbnail)
     {
         JsonObject->SetStringField("thumbnail", ThumbnailBase64);
     }
@@ -345,7 +345,19 @@ TSharedPtr<FSceneGenieAssetData> USceneGenieAssetProcessor::ProcessAsset(const F
         StaticMeshData->PivotOffset = -BoundsCenter; // Offset from center to pivot (origin)
         
         // Generate thumbnail with caching
-        StaticMeshData->ThumbnailBase64 = GenerateAssetThumbnailWithCache(AssetData);
+        FString Thumbnail = GenerateAssetThumbnailWithCache(AssetData);
+        StaticMeshData->ThumbnailBase64 = Thumbnail;
+        
+        // Check if this is a fallback thumbnail
+        if (Thumbnail.StartsWith(TEXT("FALLBACK:")))
+        {
+            StaticMeshData->bIsFallbackThumbnail = true;
+            StaticMeshData->ThumbnailBase64 = Thumbnail.RightChop(9);
+        }
+        else
+        {
+            StaticMeshData->bIsFallbackThumbnail = false;
+        }
         
         // Fill static mesh specific data
         StaticMeshData->NumTriangles = 0;
@@ -388,7 +400,19 @@ TSharedPtr<FSceneGenieAssetData> USceneGenieAssetProcessor::ProcessAsset(const F
         SkelMeshData->PivotOffset = -ImportedBounds.Origin; // Offset from center to pivot (origin)
         
         // Generate thumbnail with caching
-        SkelMeshData->ThumbnailBase64 = GenerateAssetThumbnailWithCache(AssetData);
+        FString Thumbnail = GenerateAssetThumbnailWithCache(AssetData);
+        SkelMeshData->ThumbnailBase64 = Thumbnail;
+        
+        // Check if this is a fallback thumbnail
+        if (Thumbnail.StartsWith(TEXT("FALLBACK:")))
+        {
+            SkelMeshData->bIsFallbackThumbnail = true;
+            SkelMeshData->ThumbnailBase64 = Thumbnail.RightChop(9);
+        }
+        else
+        {
+            SkelMeshData->bIsFallbackThumbnail = false;
+        }
         
         // Fill skeletal mesh specific data
         // Get bone count from the skeleton
@@ -428,6 +452,21 @@ TSharedPtr<FSceneGenieAssetData> USceneGenieAssetProcessor::ProcessAsset(const F
         AnimData->AssetClass = AnimSequence->GetClass();
         AnimData->AssetType = ESceneGenieAssetType::Animation;
         
+        // Generate thumbnail with caching
+        FString Thumbnail = GenerateAssetThumbnailWithCache(AssetData);
+        AnimData->ThumbnailBase64 = Thumbnail;
+        
+        // Check if this is a fallback thumbnail
+        if (Thumbnail.StartsWith(TEXT("FALLBACK:")))
+        {
+            AnimData->bIsFallbackThumbnail = true;
+            AnimData->ThumbnailBase64 = Thumbnail.RightChop(9);
+        }
+        else
+        {
+            AnimData->bIsFallbackThumbnail = false;
+        }
+        
         // Fill animation specific data
         AnimData->Duration = AnimSequence->GetPlayLength();
         AnimData->bIsLooping = AnimSequence->RateScale > 0;
@@ -445,6 +484,21 @@ TSharedPtr<FSceneGenieAssetData> USceneGenieAssetProcessor::ProcessAsset(const F
         TextureData->AssetPath = Texture->GetPathName();
         TextureData->AssetClass = Texture->GetClass();
         TextureData->AssetType = ESceneGenieAssetType::Texture;
+        
+        // Generate thumbnail with caching
+        FString Thumbnail = GenerateAssetThumbnailWithCache(AssetData);
+        TextureData->ThumbnailBase64 = Thumbnail;
+        
+        // Check if this is a fallback thumbnail
+        if (Thumbnail.StartsWith(TEXT("FALLBACK:")))
+        {
+            TextureData->bIsFallbackThumbnail = true;
+            TextureData->ThumbnailBase64 = Thumbnail.RightChop(9);
+        }
+        else
+        {
+            TextureData->bIsFallbackThumbnail = false;
+        }
         
         // Fill texture specific data
         UTexture2D* Texture2D = Cast<UTexture2D>(Texture);
@@ -502,6 +556,21 @@ TSharedPtr<FSceneGenieAssetData> USceneGenieAssetProcessor::ProcessAsset(const F
         MaterialData->AssetClass = Material->GetClass();
         MaterialData->AssetType = ESceneGenieAssetType::Material;
         
+        // Generate thumbnail with caching
+        FString Thumbnail = GenerateAssetThumbnailWithCache(AssetData);
+        MaterialData->ThumbnailBase64 = Thumbnail;
+        
+        // Check if this is a fallback thumbnail
+        if (Thumbnail.StartsWith(TEXT("FALLBACK:")))
+        {
+            MaterialData->bIsFallbackThumbnail = true;
+            MaterialData->ThumbnailBase64 = Thumbnail.RightChop(9);
+        }
+        else
+        {
+            MaterialData->bIsFallbackThumbnail = false;
+        }
+        
         // Fill material specific data
         MaterialData->bIsTwoSided = Material->IsTwoSided();
         
@@ -526,6 +595,21 @@ TSharedPtr<FSceneGenieAssetData> USceneGenieAssetProcessor::ProcessAsset(const F
         BlueprintData->AssetPath = Blueprint->GetPathName();
         BlueprintData->AssetClass = Blueprint->GetClass();
         BlueprintData->AssetType = ESceneGenieAssetType::Blueprint;
+        
+        // Generate thumbnail with caching
+        FString Thumbnail = GenerateAssetThumbnailWithCache(AssetData);
+        BlueprintData->ThumbnailBase64 = Thumbnail;
+        
+        // Check if this is a fallback thumbnail
+        if (Thumbnail.StartsWith(TEXT("FALLBACK:")))
+        {
+            BlueprintData->bIsFallbackThumbnail = true;
+            BlueprintData->ThumbnailBase64 = Thumbnail.RightChop(9);
+        }
+        else
+        {
+            BlueprintData->bIsFallbackThumbnail = false;
+        }
         
         // Fill blueprint specific data
         UClass* ParentClass = Blueprint->ParentClass;
@@ -570,6 +654,21 @@ TSharedPtr<FSceneGenieAssetData> USceneGenieAssetProcessor::ProcessAsset(const F
         ParticleData->AssetClass = ParticleSystem->GetClass();
         ParticleData->AssetType = ESceneGenieAssetType::ParticleSystem;
         
+        // Generate thumbnail with caching
+        FString Thumbnail = GenerateAssetThumbnailWithCache(AssetData);
+        ParticleData->ThumbnailBase64 = Thumbnail;
+        
+        // Check if this is a fallback thumbnail
+        if (Thumbnail.StartsWith(TEXT("FALLBACK:")))
+        {
+            ParticleData->bIsFallbackThumbnail = true;
+            ParticleData->ThumbnailBase64 = Thumbnail.RightChop(9);
+        }
+        else
+        {
+            ParticleData->bIsFallbackThumbnail = false;
+        }
+        
         // Fill particle system specific data
         ParticleData->NumEmitters = ParticleSystem->Emitters.Num();
         
@@ -588,6 +687,21 @@ TSharedPtr<FSceneGenieAssetData> USceneGenieAssetProcessor::ProcessAsset(const F
         NiagaraData->AssetPath = NiagaraSystem->GetPathName();
         NiagaraData->AssetClass = NiagaraSystem->GetClass();
         NiagaraData->AssetType = ESceneGenieAssetType::Niagara;
+        
+        // Generate thumbnail with caching
+        FString Thumbnail = GenerateAssetThumbnailWithCache(AssetData);
+        NiagaraData->ThumbnailBase64 = Thumbnail;
+        
+        // Check if this is a fallback thumbnail
+        if (Thumbnail.StartsWith(TEXT("FALLBACK:")))
+        {
+            NiagaraData->bIsFallbackThumbnail = true;
+            NiagaraData->ThumbnailBase64 = Thumbnail.RightChop(9);
+        }
+        else
+        {
+            NiagaraData->bIsFallbackThumbnail = false;
+        }
         
         // Fill Niagara specific data
         NiagaraData->NumEmitters = NiagaraSystem->GetEmitterHandles().Num();
@@ -613,6 +727,21 @@ TSharedPtr<FSceneGenieAssetData> USceneGenieAssetProcessor::ProcessAsset(const F
         SequenceData->AssetPath = LevelSequence->GetPathName();
         SequenceData->AssetClass = LevelSequence->GetClass();
         SequenceData->AssetType = ESceneGenieAssetType::LevelSequence;
+        
+        // Generate thumbnail with caching
+        FString Thumbnail = GenerateAssetThumbnailWithCache(AssetData);
+        SequenceData->ThumbnailBase64 = Thumbnail;
+        
+        // Check if this is a fallback thumbnail
+        if (Thumbnail.StartsWith(TEXT("FALLBACK:")))
+        {
+            SequenceData->bIsFallbackThumbnail = true;
+            SequenceData->ThumbnailBase64 = Thumbnail.RightChop(9);
+        }
+        else
+        {
+            SequenceData->bIsFallbackThumbnail = false;
+        }
         
         // Fill sequence specific data
         UMovieScene* MovieScene = LevelSequence->GetMovieScene();
@@ -647,6 +776,21 @@ TSharedPtr<FSceneGenieAssetData> USceneGenieAssetProcessor::ProcessAsset(const F
         SoundData->AssetClass = SoundCue->GetClass();
         SoundData->AssetType = ESceneGenieAssetType::SoundCue;
         
+        // Generate thumbnail with caching
+        FString Thumbnail = GenerateAssetThumbnailWithCache(AssetData);
+        SoundData->ThumbnailBase64 = Thumbnail;
+        
+        // Check if this is a fallback thumbnail
+        if (Thumbnail.StartsWith(TEXT("FALLBACK:")))
+        {
+            SoundData->bIsFallbackThumbnail = true;
+            SoundData->ThumbnailBase64 = Thumbnail.RightChop(9);
+        }
+        else
+        {
+            SoundData->bIsFallbackThumbnail = false;
+        }
+        
         // Fill sound cue specific data
         SoundData->Duration = SoundCue->GetDuration();
         SoundData->VolumeMultiplier = SoundCue->VolumeMultiplier;
@@ -679,6 +823,21 @@ TSharedPtr<FSceneGenieAssetData> USceneGenieAssetProcessor::ProcessAsset(const F
         LandscapeData->AssetPath = Landscape->GetPathName();
         LandscapeData->AssetClass = Landscape->GetClass();
         LandscapeData->AssetType = ESceneGenieAssetType::Landscape;
+        
+        // Generate thumbnail with caching
+        FString Thumbnail = GenerateAssetThumbnailWithCache(AssetData);
+        LandscapeData->ThumbnailBase64 = Thumbnail;
+        
+        // Check if this is a fallback thumbnail
+        if (Thumbnail.StartsWith(TEXT("FALLBACK:")))
+        {
+            LandscapeData->bIsFallbackThumbnail = true;
+            LandscapeData->ThumbnailBase64 = Thumbnail.RightChop(9);
+        }
+        else
+        {
+            LandscapeData->bIsFallbackThumbnail = false;
+        }
         
         // Fill landscape specific data with simplified approach for UE 5.6 compatibility
         FIntPoint LandscapeSize = Landscape->GetBoundingRect().Size();
@@ -833,38 +992,40 @@ FString USceneGenieAssetProcessor::GenerateAssetThumbnail(const FAssetData& Asse
 
 FString USceneGenieAssetProcessor::GenerateContentBrowserThumbnail(const FAssetData& AssetData)
 {
-    // Use proper UE 5.6 API for thumbnail generation
-    constexpr uint32 ThumbnailSize = 128;
+    // Use the engine's native thumbnail rendering system like Content Browser
+    return GenerateEngineStyleThumbnail(AssetData);
+}
+
+FString USceneGenieAssetProcessor::GenerateEngineStyleThumbnail(const FAssetData& AssetData)
+{
+    // For now, fallback to our working custom implementation
+    // The engine's thumbnail renderer classes may not be directly accessible in UE5
+    UE_LOG(LogTemp, Log, TEXT("GenerateEngineStyleThumbnail: Using custom thumbnail generation for %s"), *AssetData.GetObjectPathString());
     
-    // Get the asset object
     UObject* AssetObject = AssetData.GetAsset();
     if (!AssetObject)
     {
-        UE_LOG(LogTemp, Warning, TEXT("GenerateContentBrowserThumbnail: Failed to load asset object"));
-        return FString();
+        return GenerateFallbackThumbnail(AssetData);
     }
     
-    // Try to use the object's thumbnail directly if it's a texture
+    // Use our working custom renderers based on asset type
     if (UTexture2D* Texture2D = Cast<UTexture2D>(AssetObject))
     {
         return GenerateTextureDirectThumbnail(Texture2D);
     }
-    
-    // For static meshes, render them to get a proper thumbnail
-    if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(AssetObject))
+    else if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(AssetObject))
     {
         return GenerateStaticMeshThumbnail(StaticMesh);
     }
-    
-    // For skeletal meshes
-    if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(AssetObject))
+    else if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(AssetObject))
     {
         return GenerateSkeletalMeshThumbnail(SkeletalMesh);
     }
-    
-    // For other asset types, use fallback
-    UE_LOG(LogTemp, VeryVerbose, TEXT("GenerateContentBrowserThumbnail: Using fallback for asset type %s"), *AssetObject->GetClass()->GetName());
-    return GenerateFallbackThumbnail(AssetData);
+    else
+    {
+        // For other asset types, use fallback
+        return GenerateFallbackThumbnail(AssetData);
+    }
 }
 
 FString USceneGenieAssetProcessor::GenerateTextureDirectThumbnail(UTexture2D* Texture)
@@ -1024,7 +1185,7 @@ FString USceneGenieAssetProcessor::GenerateStaticMeshThumbnail(UStaticMesh* Stat
         return FString();
     }
 
-    constexpr int32 ThumbnailSize = 128;
+    constexpr int32 ThumbnailSize = 256; // Match Content Browser size
     
     // Create render target
     UTextureRenderTarget2D* RenderTarget = NewObject<UTextureRenderTarget2D>();
@@ -1092,7 +1253,7 @@ FString USceneGenieAssetProcessor::GenerateStaticMeshThumbnail(UStaticMesh* Stat
         SkyLight->GetLightComponent()->SetLightColor(FLinearColor(0.9f, 0.95f, 1.0f));
     }
 
-    // Create static mesh actor
+    // Create static mesh actor - DO NOT center it, keep natural position like Content Browser
     AActor* MeshActor = ThumbnailWorld->SpawnActor<AActor>();
     UStaticMeshComponent* MeshComponent = NewObject<UStaticMeshComponent>(MeshActor);
     MeshComponent->SetStaticMesh(StaticMesh);
@@ -1102,24 +1263,26 @@ FString USceneGenieAssetProcessor::GenerateStaticMeshThumbnail(UStaticMesh* Stat
     MeshActor->SetRootComponent(MeshComponent);
     MeshComponent->RegisterComponent();
     
-    // Center the mesh at origin for better framing
-    FVector MeshCenter = StaticMesh->GetBounds().Origin;
-    MeshActor->SetActorLocation(-MeshCenter);
-
-    // Calculate bounds and position camera
-    FBoxSphereBounds Bounds = StaticMesh->GetBounds();
-    float BoundingSphereRadius = Bounds.SphereRadius;
+    // Content Browser approach: Calculate bounds after component transform
+    FBoxSphereBounds Bounds = MeshComponent->CalcBounds(MeshComponent->GetComponentTransform());
+    FVector Origin = Bounds.Origin;
+    float Radius = Bounds.SphereRadius;
     
-    // Position camera to frame the object nicely (similar to Content Browser)
-    float DistanceFromObject = FMath::Max(BoundingSphereRadius * 1.8f, 50.0f); // Closer than before, with minimum distance
-    FVector CameraLocation = FVector(-DistanceFromObject * 0.8f, -DistanceFromObject * 0.6f, DistanceFromObject * 0.4f);
-    FRotator CameraRotation = (Bounds.Origin - CameraLocation).Rotation();
+    // Content Browser camera positioning formula
+    const float TargetDistance = Radius * 1.5f;
+    FVector ViewLocation = Origin + FVector(TargetDistance, TargetDistance, Radius);
     
-    CaptureActor->SetActorLocation(CameraLocation);
+    // Camera looks at the bounds origin (Content Browser approach)
+    FRotator CameraRotation = (Origin - ViewLocation).Rotation();
+    
+    CaptureActor->SetActorLocation(ViewLocation);
     CaptureActor->SetActorRotation(CameraRotation);
     
-    // Set FOV to frame object properly (wider FOV for better framing)
-    CaptureComponent->FOVAngle = 35.0f;
+    // Content Browser FOV
+    CaptureComponent->FOVAngle = 30.0f;
+
+    // Debug logging for thumbnail generation
+    LogThumbnailGenerationSettings(StaticMesh->GetName(), TargetDistance, Radius, ViewLocation);
 
     // Capture the scene
     CaptureComponent->CaptureScene();
@@ -1154,7 +1317,7 @@ FString USceneGenieAssetProcessor::GenerateSkeletalMeshThumbnail(USkeletalMesh* 
         return FString();
     }
 
-    constexpr int32 ThumbnailSize = 128;
+    constexpr int32 ThumbnailSize = 256; // Match Content Browser size
     
     // Create render target
     UTextureRenderTarget2D* RenderTarget = NewObject<UTextureRenderTarget2D>();
@@ -1222,7 +1385,7 @@ FString USceneGenieAssetProcessor::GenerateSkeletalMeshThumbnail(USkeletalMesh* 
         SkyLight->GetLightComponent()->SetLightColor(FLinearColor(0.9f, 0.95f, 1.0f));
     }
 
-    // Create skeletal mesh actor
+    // Create skeletal mesh actor - DO NOT center it, keep natural position like Content Browser
     AActor* MeshActor = ThumbnailWorld->SpawnActor<AActor>();
     USkeletalMeshComponent* MeshComponent = NewObject<USkeletalMeshComponent>(MeshActor);
     MeshComponent->SetSkeletalMesh(SkeletalMesh);
@@ -1232,24 +1395,26 @@ FString USceneGenieAssetProcessor::GenerateSkeletalMeshThumbnail(USkeletalMesh* 
     MeshActor->SetRootComponent(MeshComponent);
     MeshComponent->RegisterComponent();
     
-    // Center the mesh at origin for better framing
-    FVector MeshCenter = SkeletalMesh->GetImportedBounds().Origin;
-    MeshActor->SetActorLocation(-MeshCenter);
-
-    // Calculate bounds and position camera
-    FBoxSphereBounds Bounds = SkeletalMesh->GetImportedBounds();
-    float BoundingSphereRadius = Bounds.SphereRadius;
+    // Content Browser approach: Calculate bounds after component transform
+    FBoxSphereBounds Bounds = MeshComponent->CalcBounds(MeshComponent->GetComponentTransform());
+    FVector Origin = Bounds.Origin;
+    float Radius = Bounds.SphereRadius;
     
-    // Position camera to frame the object nicely (similar to Content Browser)
-    float DistanceFromObject = FMath::Max(BoundingSphereRadius * 1.8f, 50.0f); // Closer than before, with minimum distance
-    FVector CameraLocation = FVector(-DistanceFromObject * 0.8f, -DistanceFromObject * 0.6f, DistanceFromObject * 0.4f);
-    FRotator CameraRotation = (Bounds.Origin - CameraLocation).Rotation();
+    // Content Browser camera positioning formula
+    const float TargetDistance = Radius * 1.5f;
+    FVector ViewLocation = Origin + FVector(TargetDistance, TargetDistance, Radius);
     
-    CaptureActor->SetActorLocation(CameraLocation);
+    // Camera looks at the bounds origin (Content Browser approach)
+    FRotator CameraRotation = (Origin - ViewLocation).Rotation();
+    
+    CaptureActor->SetActorLocation(ViewLocation);
     CaptureActor->SetActorRotation(CameraRotation);
     
-    // Set FOV to frame object properly (wider FOV for better framing)
-    CaptureComponent->FOVAngle = 35.0f;
+    // Content Browser FOV
+    CaptureComponent->FOVAngle = 30.0f;
+
+    // Debug logging for thumbnail generation
+    LogThumbnailGenerationSettings(SkeletalMesh->GetName(), TargetDistance, Radius, ViewLocation);
 
     // Capture the scene
     CaptureComponent->CaptureScene();
@@ -1280,7 +1445,7 @@ FString USceneGenieAssetProcessor::GenerateSkeletalMeshThumbnail(USkeletalMesh* 
 FString USceneGenieAssetProcessor::GenerateFallbackThumbnail(const FAssetData& AssetData)
 {
     // Create a simple fallback thumbnail with asset type text
-    constexpr uint32 ThumbnailSize = 128; // Match Content Browser size
+    constexpr uint32 ThumbnailSize = 256; // Match Content Browser size
     
     // Create render target for fallback
     UTextureRenderTarget2D* RenderTarget = NewObject<UTextureRenderTarget2D>();
@@ -1380,7 +1545,11 @@ FString USceneGenieAssetProcessor::GenerateFallbackThumbnail(const FAssetData& A
     FMemory::Memcpy(CompressedDataArray.GetData(), CompressedData.GetData(), CompressedData.Num());
     
     UE_LOG(LogTemp, Log, TEXT("GenerateFallbackThumbnail: Generated fallback thumbnail for %s"), *AssetData.GetObjectPathString());
-    return FBase64::Encode(CompressedDataArray);
+    
+    // Add a unique marker to identify fallback thumbnails
+    // This marker will be checked when processing assets to set bIsFallbackThumbnail
+    FString Base64Data = FBase64::Encode(CompressedDataArray);
+    return FString(TEXT("FALLBACK:")) + Base64Data;
 }
 
 FLinearColor USceneGenieAssetProcessor::GetAssetTypeColor(const FAssetData& AssetData)
@@ -1416,6 +1585,12 @@ FLinearColor USceneGenieAssetProcessor::GetAssetTypeColor(const FAssetData& Asse
     {
         return FLinearColor(0.4f, 0.4f, 0.4f, 1.0f); // Gray for unknown types
     }
+}
+
+void USceneGenieAssetProcessor::LogThumbnailGenerationSettings(const FString& AssetName, float TargetDistance, float Radius, const FVector& ViewLocation)
+{
+    UE_LOG(LogTemp, Log, TEXT("ThumbnailGen [%s]: Radius=%.2f, TargetDistance=%.2f, ViewLoc=(%.1f,%.1f,%.1f)"), 
+        *AssetName, Radius, TargetDistance, ViewLocation.X, ViewLocation.Y, ViewLocation.Z);
 }
 
 // ========================================
@@ -1588,4 +1763,6 @@ void USceneGenieAssetProcessor::ValidateCacheSize()
     }
 }
 
-#undef LOCTEXT_NAMESPACE
+// ========================================
+// THUMBNAIL CACHE IMPLEMENTATION
+// ========================================

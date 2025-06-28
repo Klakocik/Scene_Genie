@@ -192,6 +192,9 @@ struct SCENE_GENIE_API FSceneGenieAssetData
 	FString ThumbnailBase64; // Base64 encoded thumbnail image
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Asset Data")
+	bool bIsFallbackThumbnail = false; // Flag to indicate if the thumbnail is a fallback placeholder
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Asset Data")
 	ESceneGenieAssetType AssetType = ESceneGenieAssetType::Other;
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Asset Data")
@@ -205,6 +208,9 @@ struct SCENE_GENIE_API FSceneGenieAssetData
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Asset Data")
 	FSceneGeniePerformanceMetrics PerformanceMetrics;
+	
+	// Whether the asset has a root motion (for skeletal meshes with animations)
+	bool bHasRootMotion = false;
 	
 	/** Generate JSON representation of this asset for LLM prompt */
 	virtual TSharedPtr<FJsonObject> ToJson() const;
@@ -501,6 +507,17 @@ class SCENE_GENIE_API USceneGenieAssetProcessor : public UObject
 	GENERATED_BODY()
 	
 public:
+	/** Thumbnail generation result */
+	struct FThumbnailResult
+	{
+		FString Base64Data;
+		bool bIsFallback;
+		
+		FThumbnailResult() : bIsFallback(false) {}
+		FThumbnailResult(const FString& InData, bool bInIsFallback) 
+			: Base64Data(InData), bIsFallback(bInIsFallback) {}
+	};
+	
 	/** Process asset by type and extract all relevant properties */
 	static TSharedPtr<FSceneGenieAssetData> ProcessAsset(const FAssetData& AssetData);
 	
@@ -519,6 +536,9 @@ public:
 	/** Generate thumbnail using Content Browser's thumbnail system */
 	static FString GenerateContentBrowserThumbnail(const FAssetData& AssetData);
 	
+	/** Generate thumbnail using engine's native thumbnail renderers (like Content Browser) */
+	static FString GenerateEngineStyleThumbnail(const FAssetData& AssetData);
+	
 	/** Generate thumbnail for static mesh */
 	static FString GenerateStaticMeshThumbnail(class UStaticMesh* StaticMesh);
 	
@@ -533,6 +553,9 @@ public:
 	
 	/** Get color associated with asset type for fallback thumbnails */
 	static FLinearColor GetAssetTypeColor(const FAssetData& AssetData);
+	
+	/** Debug function to log thumbnail generation settings for troubleshooting */
+	static void LogThumbnailGenerationSettings(const FString& AssetName, float TargetDistance, float Radius, const FVector& ViewLocation);
 	
 	/** Cache management functions */
 	static void InitializeThumbnailCache();

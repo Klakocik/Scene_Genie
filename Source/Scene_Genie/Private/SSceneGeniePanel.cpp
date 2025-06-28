@@ -176,7 +176,7 @@ void SSceneGeniePanel::Construct(const FArguments& InArgs)
 									SAssignNew(AssetTileView, STileView<TSharedPtr<FSceneGenieAssetData>>)
 									.ListItemsSource(&DroppedAssets)
 									.OnGenerateTile(this, &SSceneGeniePanel::OnGenerateTileForAssetList)
-									.ItemHeight(110)
+									.ItemHeight(130) // Updated to match new tile height
 									.ItemWidth(90)
 									.ItemAlignment(EListItemAlignment::LeftAligned)
 									.SelectionMode(ESelectionMode::Single)
@@ -2170,13 +2170,13 @@ TSharedRef<ITableRow> SSceneGeniePanel::OnGenerateTileForAssetList(TSharedPtr<FS
 			[
 				SNew(SBox)
 				.WidthOverride(90)
-				.HeightOverride(110)
+				.HeightOverride(130) // Increased height to accommodate 3 lines of text
 				[
 					SNew(SVerticalBox)
 					
-					// Thumbnail area - directly display the image
+					// Thumbnail area - slightly smaller to give more room for text
 					+ SVerticalBox::Slot()
-					.FillHeight(1.0f)
+					.FillHeight(0.62f) // Reduced from default to give more space to text
 					.HAlign(HAlign_Center)
 					.VAlign(VAlign_Center)
 					.Padding(2, 2, 2, 0)
@@ -2197,47 +2197,50 @@ TSharedRef<ITableRow> SSceneGeniePanel::OnGenerateTileForAssetList(TSharedPtr<FS
 						]
 					]
 					
-					// Text area - name and type
+					// Text area - name and type with more space
 					+ SVerticalBox::Slot()
-					.AutoHeight()
+					.FillHeight(0.38f) // Increased text area
 					.HAlign(HAlign_Fill)
-					.Padding(2, 1, 2, 2)
+					.VAlign(VAlign_Top)
+					.Padding(4, 2, 4, 2) // More horizontal padding for better text layout
 					[
 						SNew(SVerticalBox)
 						
-						// Asset name - multiline support
+						// Asset name - multiline support with up to 3 lines
 						+ SVerticalBox::Slot()
-						.AutoHeight()
+						.FillHeight(1.0f)
+						.VAlign(VAlign_Top)
 						[
 							SNew(SBox)
-							.MinDesiredHeight(16)
-							.MaxDesiredHeight(48) // Allow up to 3 lines (16px per line)
+							.HeightOverride(45) // Height for ~3 lines at 14-15px per line
 							[
 								SNew(STextBlock)
 								.Text(FText::FromString(InItem->AssetName))
 								.Font(FAppStyle::GetFontStyle("ContentBrowser.AssetTileViewNameFont"))
-								.ColorAndOpacity(FLinearColor(0.9f, 0.9f, 0.9f, 1.0f))
-								.Justification(ETextJustify::Left) // Changed from Center to Left
+								.ColorAndOpacity(FLinearColor(0.95f, 0.95f, 0.95f, 1.0f))
+								.Justification(ETextJustify::Center) // Center justified like Content Browser
 								.AutoWrapText(true)
-								.WrapTextAt(80) // Slightly smaller to account for padding
+								.WrapTextAt(82) // Account for padding
 								.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 								.LineBreakPolicy(FBreakIterator::CreateWordBreakIterator())
+								.Margin(FMargin(0, 0, 0, 2))
 								.ShadowOffset(FVector2D(1, 1))
-								.ShadowColorAndOpacity(FLinearColor(0, 0, 0, 0.5f))
-								.LineHeightPercentage(1.0f) // Ensure proper line spacing
+								.ShadowColorAndOpacity(FLinearColor(0, 0, 0, 0.7f))
+								.LineHeightPercentage(0.9f) // Slightly tighter line spacing
 							]
 						]
 						
-						// Asset type
+						// Asset type - smaller, subdued text
 						+ SVerticalBox::Slot()
 						.AutoHeight()
-						.Padding(0, 1, 0, 0)
+						.VAlign(VAlign_Bottom)
+						.Padding(0, 0, 0, 2)
 						[
 							SNew(STextBlock)
 							.Text(AssetTypeText)
 							.Font(FAppStyle::GetFontStyle("ContentBrowser.AssetListViewClassFont"))
-							.ColorAndOpacity(FLinearColor(0.5f, 0.5f, 0.5f, 1.0f))
-							.Justification(ETextJustify::Left) // Changed from Center to Left
+							.ColorAndOpacity(FLinearColor(0.6f, 0.6f, 0.6f, 1.0f))
+							.Justification(ETextJustify::Center)
 						]
 					]
 				]

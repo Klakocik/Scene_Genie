@@ -44,7 +44,10 @@ public class Scene_Genie : ModuleRules
 				"Landscape",
 				"ImageWrapper",
 				"RenderCore",
-				"RHI"
+				"RHI",
+				"Renderer",
+				"PropertyEditor",
+				"SequencerWidgets"
 				// ... add other public dependencies that you statically link with here ...
 			}
 			);
