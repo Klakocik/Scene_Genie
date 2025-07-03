@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Modules/ModuleManager.h"
 #include "SceneGenieData.h"
+#include "AssetThumbnail.h"
 
 class FToolBarBuilder;
 class FMenuBuilder;
@@ -26,6 +27,12 @@ public:
 	/** Get API key for a specific LLM provider */
 	FString GetProviderApiKey(ELLMProvider Provider) const;
 	
+	/** Get shared thumbnail pool for efficient thumbnail management */
+	static TSharedPtr<FAssetThumbnailPool> GetSharedThumbnailPool();
+	
+	/** Get the module instance */
+	static FScene_GenieModule& Get();
+	
 	/** Load API keys from settings */
 	void LoadApiKeys();
 	
@@ -38,6 +45,17 @@ private:
 
 	TSharedRef<class SDockTab> OnSpawnPluginTab(const class FSpawnTabArgs& SpawnTabArgs);
 
+	/** Thumbnail event handlers */
+	void OnThumbnailRendered(const FAssetData& AssetData);
+	void OnThumbnailRenderFailed(const FAssetData& AssetData);
+
 private:
 	TSharedPtr<class FUICommandList> PluginCommands;
+	
+	/** Shared thumbnail pool for all plugin windows */
+	static TSharedPtr<FAssetThumbnailPool> SharedThumbnailPool;
+	
+	/** Event handlers for thumbnail events */
+	FDelegateHandle ThumbnailRenderedHandle;
+	FDelegateHandle ThumbnailRenderFailedHandle;
 };

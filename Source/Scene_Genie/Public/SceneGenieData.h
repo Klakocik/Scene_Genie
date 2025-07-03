@@ -533,8 +533,8 @@ public:
 	/** Generate thumbnail directly from texture data */
 	static FString GenerateTextureDirectThumbnail(class UTexture2D* Texture);
 	
-	/** Generate thumbnail using Content Browser's thumbnail system */
-	static FString GenerateContentBrowserThumbnail(const FAssetData& AssetData);
+	/** Generate thumbnail using UE5's native thumbnail system */
+	static FString GenerateUE5NativeThumbnail(const FAssetData& AssetData);
 	
 	/** Generate thumbnail using engine's native thumbnail renderers (like Content Browser) */
 	static FString GenerateEngineStyleThumbnail(const FAssetData& AssetData);

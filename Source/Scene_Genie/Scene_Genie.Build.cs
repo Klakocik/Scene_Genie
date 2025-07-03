@@ -47,7 +47,9 @@ public class Scene_Genie : ModuleRules
 				"RHI",
 				"Renderer",
 				"PropertyEditor",
-				"SequencerWidgets"
+				"SequencerWidgets",
+				"ContentBrowser",       // For content browser integration
+				"AssetTools"            // For asset tools integration
 				// ... add other public dependencies that you statically link with here ...
 			}
 			);
@@ -61,9 +63,8 @@ public class Scene_Genie : ModuleRules
 				"ToolMenus",
 				"LevelEditor",
 				"EditorWidgets",
-				"ContentBrowser",
-				"AssetTools",
-				"ToolWidgets"
+				"ToolWidgets",
+				"AppFramework"          // For enhanced UI components
 				// ... add private dependencies that you statically link with here ...	
 			}
 			);

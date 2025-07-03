@@ -3,6 +3,7 @@
 #include "SSceneGeniePanel.h"
 #include "SceneGenieData.h"
 #include "SceneGenieActionExecutor.h"
+#include "Scene_Genie.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Layout/SBorder.h"
@@ -76,6 +77,14 @@ void SSceneGeniePanel::Construct(const FArguments& InArgs)
 {
 	// Initialize LLM Service
 	ULLMService::Initialize();
+	
+	// Initialize UE5 native thumbnail system - use shared pool from module
+	ThumbnailPool = FScene_GenieModule::GetSharedThumbnailPool();
+	if (!ThumbnailPool.IsValid())
+	{
+		// Fallback to creating our own pool if module pool is not available
+		ThumbnailPool = MakeShared<FAssetThumbnailPool>(256);
+	}
 	
 	// Populate data models with LLM options from service
 	const TArray<FLLMModelConfig>& AvailableModels = ULLMService::GetAvailableModels();
@@ -2074,185 +2083,39 @@ TSharedRef<ITableRow> SSceneGeniePanel::OnGenerateTileForAssetList(TSharedPtr<FS
 		];
 	}
 
-	// Get or create thumbnail brush
-	const FSlateBrush* ThumbnailBrush = nullptr;
-	
-	if (!InItem->ThumbnailBase64.IsEmpty())
-	{
-		// Check cache first
-		FString AssetPath = InItem->AssetPath;
-		if (TSharedPtr<FSlateBrush>* CachedBrush = ThumbnailBrushCache.Find(AssetPath))
-		{
-			// Verify cached brush is still valid
-			if (CachedBrush->IsValid() && CachedBrush->Get())
+	// Use the new enhanced thumbnail widget with full drag-and-drop support
+	TSharedRef<SSceneGenieAssetThumbnail> ThumbnailWidget = SNew(SSceneGenieAssetThumbnail)
+		.AssetData(InItem->AssetData)
+		.ThumbnailSize(80)
+		.ThumbnailPool(ThumbnailPool)
+		.ShowLabel(true)
+		.ShowTooltip(true)
+		.AllowDragDrop(true)
+		.OnAssetDoubleClicked_Lambda([InItem]() {
+			// Handle double-click to open asset
+			if (InItem.IsValid() && InItem->AssetData.IsValid())
 			{
-				ThumbnailBrush = CachedBrush->Get();
+				UE_LOG(LogTemp, Log, TEXT("Double-clicked asset: %s"), *InItem->AssetName);
 			}
-			else
+		})
+		.OnThumbnailRendered_Lambda([InItem]() {
+			// Handle thumbnail rendered event
+			if (InItem.IsValid())
 			{
-				// Remove invalid cached brush
-				ThumbnailBrushCache.Remove(AssetPath);
+				UE_LOG(LogTemp, VeryVerbose, TEXT("Thumbnail rendered for: %s"), *InItem->AssetName);
 			}
-		}
-		
-		// Create new brush if not cached or cache was invalid
-		if (!ThumbnailBrush)
-		{
-			TSharedPtr<FSlateBrush> NewBrush = CreateBrushFromBase64(InItem->ThumbnailBase64);
-			if (NewBrush.IsValid())
-			{
-				ThumbnailBrushCache.Add(AssetPath, NewBrush);
-				ThumbnailBrush = NewBrush.Get();
-			}
-		}
-	}
-	
-	// Use fallback if no thumbnail available or creation failed
-	if (!ThumbnailBrush)
-	{
-		ThumbnailBrush = GetFallbackBrushForAssetType(InItem->AssetType);
-	}
+		});
 
-	// Get localized asset type string
-	FText AssetTypeText = LOCTEXT("UnknownType", "Unknown");
-	switch (InItem->AssetType)
-	{
-		case ESceneGenieAssetType::StaticMesh:
-			AssetTypeText = LOCTEXT("StaticMeshType", "Siatka statyczna");
-			break;
-		case ESceneGenieAssetType::SkeletalMesh:
-			AssetTypeText = LOCTEXT("SkeletalMeshType", "Siatka szkieletowa");
-			break;
-		case ESceneGenieAssetType::Texture:
-			AssetTypeText = LOCTEXT("TextureType", "Tekstura");
-			break;
-		case ESceneGenieAssetType::Material:
-			AssetTypeText = LOCTEXT("MaterialType", "Materiał");
-			break;
-		case ESceneGenieAssetType::Blueprint:
-			AssetTypeText = LOCTEXT("BlueprintType", "Blueprint");
-			break;
-		case ESceneGenieAssetType::Animation:
-			AssetTypeText = LOCTEXT("AnimationType", "Animacja");
-			break;
-		case ESceneGenieAssetType::ParticleSystem:
-			AssetTypeText = LOCTEXT("ParticleType", "System cząsteczek");
-			break;
-		case ESceneGenieAssetType::Niagara:
-			AssetTypeText = LOCTEXT("NiagaraType", "System Niagara");
-			break;
-		case ESceneGenieAssetType::SoundCue:
-			AssetTypeText = LOCTEXT("SoundType", "Dźwięk");
-			break;
-		case ESceneGenieAssetType::LevelSequence:
-			AssetTypeText = LOCTEXT("SequenceType", "Sekwencja");
-			break;
-		case ESceneGenieAssetType::Landscape:
-			AssetTypeText = LOCTEXT("LandscapeType", "Krajobraz");
-			break;
-		default:
-			break;
-	}
-
-	// Create a more compact layout similar to Content Browser
+	// Create a table row with the enhanced thumbnail widget
 	return SNew(STableRow<TSharedPtr<FSceneGenieAssetData>>, OwnerTable)
 		.Padding(FMargin(2))
 		.ShowSelection(true)
-		.ToolTipText(FText::Format(LOCTEXT("AssetTooltip", "{0}\nType: {1}\nPath: {2}"), 
-			FText::FromString(InItem->AssetName),
-			AssetTypeText,
-			FText::FromString(InItem->AssetPath)))
 		[
-			SNew(SOverlay)
-			
-			// Main container - no extra borders, minimal padding
-			+ SOverlay::Slot()
+			SNew(SBox)
+			.WidthOverride(90)
+			.HeightOverride(130)
 			[
-				SNew(SBox)
-				.WidthOverride(90)
-				.HeightOverride(130) // Increased height to accommodate 3 lines of text
-				[
-					SNew(SVerticalBox)
-					
-					// Thumbnail area - slightly smaller to give more room for text
-					+ SVerticalBox::Slot()
-					.FillHeight(0.62f) // Reduced from default to give more space to text
-					.HAlign(HAlign_Center)
-					.VAlign(VAlign_Center)
-					.Padding(2, 2, 2, 0)
-					[
-						SNew(SBox)
-						.WidthOverride(80)
-						.HeightOverride(80)
-						[
-							SNew(SBorder)
-							.BorderImage(FAppStyle::GetBrush("ContentBrowser.AssetTileItem.ThumbnailAreaBackground"))
-							.BorderBackgroundColor(FLinearColor(0.05f, 0.05f, 0.05f, 1.0f))
-							.Padding(2)
-							[
-								SNew(SImage)
-								.Image(ThumbnailBrush)
-								.ColorAndOpacity(FLinearColor::White)
-							]
-						]
-					]
-					
-					// Text area - name and type with more space
-					+ SVerticalBox::Slot()
-					.FillHeight(0.38f) // Increased text area
-					.HAlign(HAlign_Fill)
-					.VAlign(VAlign_Top)
-					.Padding(4, 2, 4, 2) // More horizontal padding for better text layout
-					[
-						SNew(SVerticalBox)
-						
-						// Asset name - multiline support with up to 3 lines
-						+ SVerticalBox::Slot()
-						.FillHeight(1.0f)
-						.VAlign(VAlign_Top)
-						[
-							SNew(SBox)
-							.HeightOverride(45) // Height for ~3 lines at 14-15px per line
-							[
-								SNew(STextBlock)
-								.Text(FText::FromString(InItem->AssetName))
-								.Font(FAppStyle::GetFontStyle("ContentBrowser.AssetTileViewNameFont"))
-								.ColorAndOpacity(FLinearColor(0.95f, 0.95f, 0.95f, 1.0f))
-								.Justification(ETextJustify::Center) // Center justified like Content Browser
-								.AutoWrapText(true)
-								.WrapTextAt(82) // Account for padding
-								.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
-								.LineBreakPolicy(FBreakIterator::CreateWordBreakIterator())
-								.Margin(FMargin(0, 0, 0, 2))
-								.ShadowOffset(FVector2D(1, 1))
-								.ShadowColorAndOpacity(FLinearColor(0, 0, 0, 0.7f))
-								.LineHeightPercentage(0.9f) // Slightly tighter line spacing
-							]
-						]
-						
-						// Asset type - smaller, subdued text
-						+ SVerticalBox::Slot()
-						.AutoHeight()
-						.VAlign(VAlign_Bottom)
-						.Padding(0, 0, 0, 2)
-						[
-							SNew(STextBlock)
-							.Text(AssetTypeText)
-							.Font(FAppStyle::GetFontStyle("ContentBrowser.AssetListViewClassFont"))
-							.ColorAndOpacity(FLinearColor(0.6f, 0.6f, 0.6f, 1.0f))
-							.Justification(ETextJustify::Center)
-						]
-					]
-				]
-			]
-			
-			// Selection highlight overlay (when selected)
-			+ SOverlay::Slot()
-			[
-				SNew(SBorder)
-				.BorderImage(FAppStyle::GetBrush("ContentBrowser.AssetTileItem.BorderSelected"))
-				.BorderBackgroundColor(FLinearColor(0, 0, 0, 0))
-				.Visibility(EVisibility::HitTestInvisible)
+				ThumbnailWidget
 			]
 		];
 }
@@ -2419,6 +2282,9 @@ void SSceneGeniePanel::CleanupThumbnailCache()
 {
 	// Clear the brush cache
 	ThumbnailBrushCache.Empty();
+
+	// Clear native thumbnail cache
+	NativeThumbnailCache.Empty();
 
 	// Remove all rooted textures from root to allow garbage collection
 	for (UTexture2D* Texture : RootedTextures)

@@ -16,6 +16,9 @@
 #include "Misc/Base64.h"
 #include "Widgets/Images/SImage.h"
 #include "Brushes/SlateImageBrush.h"
+#include "AssetThumbnail.h"
+#include "ThumbnailRendering/ThumbnailManager.h"
+#include "SSceneGenieAssetThumbnail.h"
 
 class SSceneGeniePanel : public SCompoundWidget
 {
@@ -143,6 +146,12 @@ private:
 
 	/** Cache of textures that were added to root to prevent GC */
 	mutable TArray<UTexture2D*> RootedTextures;
+
+	/** UE5 native thumbnail system */
+	TSharedPtr<FAssetThumbnailPool> ThumbnailPool;
+	
+	/** Cache of native UE5 thumbnails */
+	mutable TMap<FString, TSharedPtr<FAssetThumbnail>> NativeThumbnailCache;
 
 public:
 	/** Destructor to clean up rooted textures */

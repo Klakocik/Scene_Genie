@@ -10,10 +10,15 @@
 #include "ToolMenus.h"
 #include "SSceneGeniePanel.h"
 #include "SceneGenieData.h"
+#include "ThumbnailRendering/ThumbnailManager.h"
+#include "AssetThumbnail.h"
 
 static const FName SceneGenieTabName("SceneGenie");
 
 #define LOCTEXT_NAMESPACE "FScene_GenieModule"
+
+// Initialize static thumbnail pool
+TSharedPtr<FAssetThumbnailPool> FScene_GenieModule::SharedThumbnailPool = nullptr;
 
 void FScene_GenieModule::StartupModule()
 {
@@ -26,6 +31,22 @@ void FScene_GenieModule::StartupModule()
 	
 	// Initialize LLM Service
 	ULLMService::Initialize();
+	
+	// Initialize shared thumbnail pool for enhanced performance
+	if (!SharedThumbnailPool.IsValid())
+	{
+		// Create a larger pool for better performance with 512 thumbnails
+		// Allow 0.01 seconds per frame for thumbnail processing
+		// Allow up to 5 real-time thumbnails per frame
+		SharedThumbnailPool = MakeShared<FAssetThumbnailPool>(512, 0.01, 5);
+		
+		// Register for thumbnail events
+		if (SharedThumbnailPool.IsValid())
+		{
+			ThumbnailRenderedHandle = SharedThumbnailPool->OnThumbnailRendered().AddRaw(this, &FScene_GenieModule::OnThumbnailRendered);
+			ThumbnailRenderFailedHandle = SharedThumbnailPool->OnThumbnailRenderFailed().AddRaw(this, &FScene_GenieModule::OnThumbnailRenderFailed);
+		}
+	}
 	
 	// Load API keys from settings
 	LoadApiKeys();
@@ -48,6 +69,22 @@ void FScene_GenieModule::ShutdownModule()
 {
 	// This function may be called during shutdown to clean up your module.  For modules that support dynamic reloading,
 	// we call this function before unloading the module.
+
+	// Unregister thumbnail events
+	if (SharedThumbnailPool.IsValid())
+	{
+		if (ThumbnailRenderedHandle.IsValid())
+		{
+			SharedThumbnailPool->OnThumbnailRendered().Remove(ThumbnailRenderedHandle);
+		}
+		if (ThumbnailRenderFailedHandle.IsValid())
+		{
+			SharedThumbnailPool->OnThumbnailRenderFailed().Remove(ThumbnailRenderFailedHandle);
+		}
+	}
+
+	// Clean up shared thumbnail pool
+	SharedThumbnailPool.Reset();
 
 	UToolMenus::UnRegisterStartupCallback(this);
 
@@ -86,6 +123,33 @@ void FScene_GenieModule::RegisterMenus()
 			Section.AddMenuEntryWithCommandList(FScene_GenieCommands::Get().OpenPluginWindow, PluginCommands);
 		}
 	}
+}
+
+TSharedPtr<FAssetThumbnailPool> FScene_GenieModule::GetSharedThumbnailPool()
+{
+	if (!SharedThumbnailPool.IsValid())
+	{
+		// Create shared pool if not already created
+		SharedThumbnailPool = MakeShared<FAssetThumbnailPool>(512, 0.01, 5);
+	}
+	return SharedThumbnailPool;
+}
+
+FScene_GenieModule& FScene_GenieModule::Get()
+{
+	return FModuleManager::LoadModuleChecked<FScene_GenieModule>("Scene_Genie");
+}
+
+void FScene_GenieModule::OnThumbnailRendered(const FAssetData& AssetData)
+{
+	// Handle thumbnail rendered event
+	UE_LOG(LogTemp, VeryVerbose, TEXT("Scene Genie: Thumbnail rendered for asset: %s"), *AssetData.AssetName.ToString());
+}
+
+void FScene_GenieModule::OnThumbnailRenderFailed(const FAssetData& AssetData)
+{
+	// Handle thumbnail render failure
+	UE_LOG(LogTemp, Warning, TEXT("Scene Genie: Thumbnail render failed for asset: %s"), *AssetData.AssetName.ToString());
 }
 
 void FScene_GenieModule::SetProviderApiKey(ELLMProvider Provider, const FString& ApiKey)
