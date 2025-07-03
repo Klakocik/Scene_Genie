@@ -1276,11 +1276,18 @@ FString USceneGenieAssetProcessor::GenerateStaticMeshThumbnail(UStaticMesh* Stat
     FVector Origin = Bounds.Origin;
     float Radius = Bounds.SphereRadius;
     
-    // Content Browser camera positioning formula
+    // UE 5.6 orbital camera positioning for Standard 3D Assets (Static Meshes)
+    // OrbitPitch: -11.25°, OrbitYaw: -157.5°
+    const float OrbitPitch = -11.25f;
+    const float OrbitYaw = -157.5f;
     const float TargetDistance = Radius * 1.5f;
-    FVector ViewLocation = Origin + FVector(TargetDistance, TargetDistance, Radius);
     
-    // Camera looks at the bounds origin (Content Browser approach)
+    // Convert orbit angles to 3D position
+    FRotator OrbitRotation(OrbitPitch, OrbitYaw, 0.0f);
+    FVector OrbitDirection = OrbitRotation.Vector();
+    FVector ViewLocation = Origin + (OrbitDirection * TargetDistance);
+    
+    // Camera looks at the bounds origin
     FRotator CameraRotation = (Origin - ViewLocation).Rotation();
     
     CaptureActor->SetActorLocation(ViewLocation);
@@ -1408,11 +1415,18 @@ FString USceneGenieAssetProcessor::GenerateSkeletalMeshThumbnail(USkeletalMesh* 
     FVector Origin = Bounds.Origin;
     float Radius = Bounds.SphereRadius;
     
-    // Content Browser camera positioning formula
+    // UE 5.6 orbital camera positioning for Standard 3D Assets (Skeletal Meshes)
+    // OrbitPitch: -11.25°, OrbitYaw: -157.5°
+    const float OrbitPitch = -11.25f;
+    const float OrbitYaw = -157.5f;
     const float TargetDistance = Radius * 1.5f;
-    FVector ViewLocation = Origin + FVector(TargetDistance, TargetDistance, Radius);
     
-    // Camera looks at the bounds origin (Content Browser approach)
+    // Convert orbit angles to 3D position
+    FRotator OrbitRotation(OrbitPitch, OrbitYaw, 0.0f);
+    FVector OrbitDirection = OrbitRotation.Vector();
+    FVector ViewLocation = Origin + (OrbitDirection * TargetDistance);
+    
+    // Camera looks at the bounds origin
     FRotator CameraRotation = (Origin - ViewLocation).Rotation();
     
     CaptureActor->SetActorLocation(ViewLocation);
