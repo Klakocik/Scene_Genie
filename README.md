@@ -111,11 +111,6 @@ Scene_Genie is an advanced Unreal Engine 5 plugin that integrates Large Language
 - Provides visual context for better scene understanding
 - Tracks selected actors and their screen positions
 
-#### Performance Optimization
-- Automatic LOD selection based on scene complexity
-- Polygon budget management
-- Draw call optimization suggestions
-
 #### Context-Aware Placement
 - Respects indoor/outdoor scene classification
 - Maintains architectural style consistency
@@ -129,18 +124,17 @@ Scene_Genie provides comprehensive context to LLM models for intelligent scene g
 
 #### 📸 **Visual Context**
 - **Viewport Screenshot**: 512x512 image of current scene for vision-capable models
-- **Selected Objects**: AI knows which actors you have selected and can reference them
+- **Selected Objects**: AI knows which actors you have selected (inside viewport) and can reference them (replace, change properties, delete)
 - **Screen Positions**: Tracks where selected objects appear in the viewport
 
-#### 🎯 **Asset Intelligence**
+#### 🎯 **Asset Intelligence (assets provided with prompt)**
 - **Smart Thumbnails**: UE5 native thumbnails
 - **Asset Properties**: Geometry, materials, performance metrics, and semantic tags
 - **Usage Context**: Indoor/outdoor classification, style matching, scale references
 
 #### 🌍 **Scene Understanding**
-- **Camera Context**: Position, direction, FOV for spatial awareness
+- **Camera Context**: Position, direction, FOV for spatial awareness (viewport data) 
 - **Environment Analysis**: Indoor/outdoor type, architectural style, lighting setup
-- **Performance State**: Current polygon count, draw calls, memory usage
 - **Composition Analysis**: Object density, focal points, scene balance
 
 #### 🔧 **User Intent Recognition**
@@ -166,7 +160,7 @@ This enables the AI to make intelligent decisions about placement, scale, rotati
 
 #### **Action Executor** (`USceneGenieActionExecutor`)
 - Executes AI-generated actions in the scene
-- Supports 9 different action types
+- Currently supports 9 different action types
 - Provides real-time feedback and error handling
 
 #### **Scene Context** (`FSceneGenieContext`)
@@ -286,7 +280,6 @@ UE_LOG(LogTemp, VeryVerbose, TEXT("Scene Genie: %s"), *DebugMessage);
 ### Contribution Guidelines
 
 - Submit pull requests with clear descriptions
-- Include unit tests for new features
 - Update documentation for API changes
 - Follow semantic versioning
 
@@ -294,7 +287,7 @@ UE_LOG(LogTemp, VeryVerbose, TEXT("Scene Genie: %s"), *DebugMessage);
 
 ### To-Do
 - [ ] Re-do system prompt of scene description
-- [ ] Add more details on global assets rotation to prompts
+- [ ] Add more details on global assets rotation (default) to prompts
 
 ### Done
 - [x] Interactive plugin window
