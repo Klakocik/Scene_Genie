@@ -280,6 +280,21 @@ UE_LOG(LogTemp, VeryVerbose, TEXT("Scene Genie: %s"), *DebugMessage);
 - Update documentation for API changes
 - Follow semantic versioning
 
+## To-Do List
+
+### To-Do
+- [ ] Re-do system prompt of scene description
+- [ ] Add more details on global assets rotation to prompts
+
+### Done
+- [x] Interactive plugin window
+- [x] Drag-drop assets from content browser
+- [x] Assets thumbnails like in content browser
+- [x] Enforcing the response JSON schema from LLM
+- [x] LLM's use only given tools with provided assets
+- [x] Thumbnails with metadata provided with prompt
+- [x] Executing functions sent by the LLM
+
 ## License
 
 This project is licensed under the GPL v3 License - see the [LICENSE](LICENSE) file for details.
