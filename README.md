@@ -19,7 +19,6 @@ Scene_Genie is an advanced Unreal Engine 5 plugin that integrates Large Language
 ### 🎯 **Intelligent Asset Analysis**
 - **Visual Properties**: Automatic extraction of colors, materials, and visual style
 - **Semantic Understanding**: Context-aware asset classification and tagging
-- **Performance Metrics**: Polygon count, draw calls, and optimization data
 - **Thumbnail Generation**: Native UE5 thumbnail system integration
 
 ### 🌍 **Advanced Scene Context**
@@ -29,7 +28,7 @@ Scene_Genie is an advanced Unreal Engine 5 plugin that integrates Large Language
 - **Performance Monitoring**: Real-time performance impact assessment
 
 ### ⚡ **Action Execution System**
-- **Asset Placement**: Intelligent positioning with collision detection
+- **Asset Placement**: Intelligent positioning
 - **Transformation Control**: Rotation, scaling, and alignment operations
 - **Material Application**: Dynamic material assignment
 - **Lighting Setup**: Automated lighting configuration
@@ -57,6 +56,7 @@ Scene_Genie is an advanced Unreal Engine 5 plugin that integrates Large Language
    # Copy to your project's Plugins folder
    cp -r Scene_Genie /path/to/your/project/Plugins/
    ```
+   You will need to rebuild the project with new plugin added.
 
 2. **Configure API Keys**
    Set environment variables for your preferred LLM providers:
@@ -107,7 +107,7 @@ Scene_Genie is an advanced Unreal Engine 5 plugin that integrates Large Language
 ### Advanced Features
 
 #### Viewport Integration
-- The plugin captures viewport screenshots for vision-capable models
+- The plugin captures viewport screenshots for vision-capable models (viewport screenshot while pressing send)
 - Provides visual context for better scene understanding
 - Tracks selected actors and their screen positions
 
@@ -120,6 +120,35 @@ Scene_Genie is an advanced Unreal Engine 5 plugin that integrates Large Language
 - Respects indoor/outdoor scene classification
 - Maintains architectural style consistency
 - Avoids high-density area overcrowding
+
+## AI Context & Intelligence
+
+### What the AI Sees
+
+Scene_Genie provides comprehensive context to LLM models for intelligent scene generation:
+
+#### 📸 **Visual Context**
+- **Viewport Screenshot**: 512x512 image of current scene for vision-capable models
+- **Selected Objects**: AI knows which actors you have selected and can reference them
+- **Screen Positions**: Tracks where selected objects appear in the viewport
+
+#### 🎯 **Asset Intelligence**
+- **Smart Thumbnails**: UE5 native thumbnails
+- **Asset Properties**: Geometry, materials, performance metrics, and semantic tags
+- **Usage Context**: Indoor/outdoor classification, style matching, scale references
+
+#### 🌍 **Scene Understanding**
+- **Camera Context**: Position, direction, FOV for spatial awareness
+- **Environment Analysis**: Indoor/outdoor type, architectural style, lighting setup
+- **Performance State**: Current polygon count, draw calls, memory usage
+- **Composition Analysis**: Object density, focal points, scene balance
+
+#### 🔧 **User Intent Recognition**
+- **Contextual Commands**: "Replace the selected chair", "move this to the left"
+- **Spatial References**: "behind the building", "next to the lamp"
+- **Style Consistency**: Maintains visual coherence across scene elements
+
+This enables the AI to make intelligent decisions about placement, scale, rotation, and style while respecting performance budgets and scene composition.
 
 ## Technical Architecture
 
@@ -212,25 +241,6 @@ FLLMModelConfig ClaudeConfig(
     10000   // Thinking Budget
 );
 ```
-
-## Performance Considerations
-
-### Optimization Tips
-
-1. **Asset Preparation**
-   - Use optimized meshes with proper LODs
-   - Compress textures appropriately
-   - Limit polygon count for real-time performance
-
-2. **Scene Complexity**
-   - Monitor polygon budgets
-   - Use occlusion culling
-   - Implement proper lighting optimization
-
-3. **Plugin Performance**
-   - Thumbnail cache management
-   - Async operation handling
-   - Memory usage monitoring
 
 ## Troubleshooting
 
