@@ -1,7 +1,7 @@
 # Scene_Genie - AI-Powered 3D Scene Generation Plugin for Unreal Engine 5
 
 [![UE5 Version](https://img.shields.io/badge/UE5-5.6-blue.svg)](https://www.unrealengine.com/)
-[![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Plugin Version](https://img.shields.io/badge/Version-1.0-orange.svg)](Scene_Genie.uplugin)
 
 ## Overview
@@ -282,7 +282,7 @@ UE_LOG(LogTemp, VeryVerbose, TEXT("Scene Genie: %s"), *DebugMessage);
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+This project is licensed under the GPL v3 License - see the [LICENSE](LICENSE) file for details.
 
 ## Acknowledgments
 
