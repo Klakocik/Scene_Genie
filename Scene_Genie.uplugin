@@ -1,11 +1,11 @@
 {
 	"FileVersion": 3,
 	"Version": 1,
-	"VersionName": "1.0",
+	"VersionName": "1",
 	"FriendlyName": "Scene_Genie",
 	"Description": "LLM Integration for UE5.6",
 	"Category": "Other",
-	"CreatedBy": "Klakocik",
+	"CreatedBy": "Krzysztof_Marciniak",
 	"CreatedByURL": "",
 	"DocsURL": "",
 	"MarketplaceURL": "",

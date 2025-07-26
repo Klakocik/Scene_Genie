@@ -212,6 +212,8 @@ with blue accent lighting and clean geometric layout"
 
 The plugin can be configured through environment variables or the settings panel:
 
+> **Note**: Let's be real, use environment variables
+
 ```cpp
 // API Configuration
 ANTHROPIC_API_KEY=your_key_here
@@ -248,10 +250,8 @@ Solution: Set environment variables or use settings panel
 
 ### Debug Logging
 
-Enable verbose logging for troubleshooting:
-```cpp
-UE_LOG(LogTemp, VeryVerbose, TEXT("Scene Genie: %s"), *DebugMessage);
-```
+The plugin includes comprehensive logging enabled by default. Check the Unreal Engine Output Log for Scene Genie messages at various verbosity levels (Log, Display, Warning, VeryVerbose).
+Filter logs by LogTemp.
 
 ## Contributing
 
@@ -286,8 +286,9 @@ UE_LOG(LogTemp, VeryVerbose, TEXT("Scene Genie: %s"), *DebugMessage);
 ## To-Do List
 
 ### To-Do
-- [ ] Re-do system prompt of scene description
+- [ ] Scene description prompt system refactor
 - [ ] Add more details on global assets rotation (default) to prompts
+- [ ] Add safety check and confiramtion for assets deleted by plugin
 
 ### Done
 - [x] Interactive plugin window
@@ -311,8 +312,8 @@ This project is licensed under the GPL v3 License - see the [LICENSE](LICENSE) f
 ## Support
 
 ### Contact
-- **Author**: Klakocik
-- **Email**: kuciklat@gmail.com
+- **Author**: Krzysztof Marciniak
+- **Email**: krzysztof.marciniak96@gmail.com
 
 ---
 
