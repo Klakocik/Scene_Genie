@@ -87,7 +87,7 @@ Scene_Genie is an advanced Unreal Engine 5 plugin that integrates Large Language
 
 <div align="center">
 
-![Drag and Drop Assets](Resources/Drag%20and%20drop.png)
+![Drag and Drop Assets](Resources/Drag%20and%20drop%20assets.gif)
 *Intuitive drag and drop functionality - easily add assets from Content Browser to Scene_Genie panel*
 
 </div>
