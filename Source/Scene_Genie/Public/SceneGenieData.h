@@ -754,32 +754,49 @@ struct SCENE_GENIE_API FSceneGenieVectorArray
 };
 
 /**
- * Scene composition information
+ * Minimal actor info for viewport-visible actors only
+ */
+USTRUCT(BlueprintType)
+struct SCENE_GENIE_API FSceneGenieMinimalActorInfo
+{
+    GENERATED_BODY()
+
+    /** Actor class name (e.g., "StaticMeshActor", "BP_Chair_C") */
+    UPROPERTY(BlueprintReadWrite, Category = "Actor")
+    FString ActorClass;
+
+    /** Actor display name */
+    UPROPERTY(BlueprintReadWrite, Category = "Actor")
+    FString ActorName;
+
+    /** Actor world position */
+    UPROPERTY(BlueprintReadWrite, Category = "Actor")
+    FVector Location = FVector::ZeroVector;
+
+    /** Actor bounding box size */
+    UPROPERTY(BlueprintReadWrite, Category = "Actor")
+    FVector BoxSize = FVector::ZeroVector;
+};
+
+/**
+ * Optimized scene composition with only viewport-visible actors
  */
 USTRUCT(BlueprintType)
 struct SCENE_GENIE_API FSceneGenieComposition
 {
     GENERATED_BODY()
 
-    /** Map of existing actors by type with their positions */
+    /** Only actors visible in current viewport */
     UPROPERTY(BlueprintReadWrite, Category = "Composition")
-    TMap<FString, FSceneGenieVectorArray> ActorTypePositions;
+    TArray<FSceneGenieMinimalActorInfo> ViewportActors;
 
-    /** Density map showing concentration of objects in different areas */
-    UPROPERTY(BlueprintReadWrite, Category = "Composition")
-    TArray<FVector> HighDensityAreas;
-
-    /** Identified focal points in the scene */
-    UPROPERTY(BlueprintReadWrite, Category = "Composition")
-    TArray<FVector> FocalPoints;
-
-    /** Scene balance information */
+    /** Scene center of mass (for general reference) */
     UPROPERTY(BlueprintReadWrite, Category = "Composition")
     FVector SceneCenterOfMass = FVector::ZeroVector;
 
-    /** Total actor count in scene */
+    /** Total visible actor count */
     UPROPERTY(BlueprintReadWrite, Category = "Composition")
-    int32 TotalActorCount = 0;
+    int32 VisibleActorCount = 0;
 
     /** Convert to JSON */
     FString ToJson() const;
@@ -1038,7 +1055,7 @@ struct SCENE_GENIE_API FSceneGenieContext
     UPROPERTY(BlueprintReadWrite, Category = "Context")
     float GridSnapSize = 10.0f;
 
-    /** Viewport screenshot as base64 encoded string (512x512) */
+    /** Viewport screenshot as base64 encoded string (256x256) */
     UPROPERTY(BlueprintReadWrite, Category = "Context")
     FString ViewportScreenshotBase64;
 

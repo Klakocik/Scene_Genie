@@ -108,8 +108,8 @@ private:
 	/** Gather enhanced scene context (viewport camera, selected actor, and scene analysis) */
 	FSceneGenieContext GatherSceneContext() const;
 
-	/** Gather scene composition data */
-	FSceneGenieComposition GatherSceneComposition(UWorld* World) const;
+	/** Gather scene composition data (viewport-visible actors only) */
+	FSceneGenieComposition GatherSceneComposition(UWorld* World, FLevelEditorViewportClient* ViewportClient) const;
 
 	/** Gather environment information */
 	FSceneGenieEnvironment GatherEnvironmentInfo(UWorld* World) const;

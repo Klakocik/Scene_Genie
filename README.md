@@ -83,6 +83,15 @@ Scene_Genie is an advanced Unreal Engine 5 plugin that integrates Large Language
 
 ## Usage Guide
 
+### 🎬 Quick Demo
+
+<div align="center">
+
+![Drag and Drop Assets](Resources/Drag%20and%20drop.png)
+*Intuitive drag and drop functionality - easily add assets from Content Browser to Scene_Genie panel*
+
+</div>
+
 ### Basic Workflow
 
 1. **Prepare Assets**
@@ -103,6 +112,20 @@ Scene_Genie is an advanced Unreal Engine 5 plugin that integrates Large Language
    - Click "Send" to process your request
    - Watch as the AI analyzes assets and generates actions
    - Real-time feedback shows execution progress
+
+### 📸 Workflow Screenshots
+
+<div align="center">
+
+#### Prompt Preparation
+![Prompt Window](Resources/Prompt%20window.png)
+*Scene_Genie interface showing prompt input with attached assets and their thumbnails*
+
+#### Results in Action
+![Prompt Executed](Resources/Prompt%20executed.png)
+*Scene after AI processing - assets intelligently placed and arranged based on natural language prompt*
+
+</div>
 
 ### Advanced Features
 

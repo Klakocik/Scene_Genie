@@ -1223,20 +1223,77 @@ FSceneGenieContext SSceneGeniePanel::GatherSceneContext() const
 	FLevelEditorViewportClient* ViewportClient = nullptr;
 	if (GEditor)
 	{
-		// Get the active level viewport
-		for (FLevelEditorViewportClient* Client : GEditor->GetLevelViewportClients())
+		// Get the active level viewport - try multiple approaches
+		TArray<FLevelEditorViewportClient*> ViewportClients = GEditor->GetLevelViewportClients();
+		
+		UE_LOG(LogTemp, Log, TEXT("GatherSceneContext: Found %d viewport clients"), ViewportClients.Num());
+		
+		// First, try to get the focused viewport
+		for (FLevelEditorViewportClient* Client : ViewportClients)
 		{
-			if (Client && Client->Viewport && Client->Viewport->HasFocus())
+			if (Client && Client->Viewport)
 			{
-				ViewportClient = Client;
-				break;
+				FIntPoint Size = Client->Viewport->GetSizeXY();
+				UE_LOG(LogTemp, Log, TEXT("Viewport client size: %dx%d, has focus: %s"), 
+					Size.X, Size.Y, Client->Viewport->HasFocus() ? TEXT("true") : TEXT("false"));
+				
+				if (Client->Viewport->HasFocus() && Size.X > 0 && Size.Y > 0)
+				{
+					ViewportClient = Client;
+					UE_LOG(LogTemp, Log, TEXT("Found focused viewport client with size %dx%d"), Size.X, Size.Y);
+					break;
+				}
 			}
 		}
 		
-		// If no focused viewport, try to get the first one
-		if (!ViewportClient && GEditor->GetLevelViewportClients().Num() > 0)
+		// If no focused viewport, try to get the largest valid one
+		if (!ViewportClient)
 		{
-			ViewportClient = GEditor->GetLevelViewportClients()[0];
+			int32 LargestArea = 0;
+			for (FLevelEditorViewportClient* Client : ViewportClients)
+			{
+				if (Client && Client->Viewport)
+				{
+					FIntPoint Size = Client->Viewport->GetSizeXY();
+					int32 Area = Size.X * Size.Y;
+					
+					if (Size.X > 0 && Size.Y > 0 && Area > LargestArea)
+					{
+						ViewportClient = Client;
+						LargestArea = Area;
+						UE_LOG(LogTemp, Log, TEXT("Found larger viewport client with size %dx%d (area: %d)"), Size.X, Size.Y, Area);
+					}
+				}
+			}
+		}
+		
+		// If still no viewport, try the active viewport tab
+		if (!ViewportClient && GEditor->GetActiveViewport())
+		{
+			FViewport* ActiveViewport = GEditor->GetActiveViewport();
+			for (FLevelEditorViewportClient* Client : ViewportClients)
+			{
+				if (Client && Client->Viewport == ActiveViewport)
+				{
+					FIntPoint Size = Client->Viewport->GetSizeXY();
+					if (Size.X > 0 && Size.Y > 0)
+					{
+						ViewportClient = Client;
+						UE_LOG(LogTemp, Log, TEXT("Found active viewport client with size %dx%d"), Size.X, Size.Y);
+						break;
+					}
+				}
+			}
+		}
+		
+		if (!ViewportClient)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("No valid viewport client found after all attempts!"));
+		}
+		else
+		{
+			FIntPoint FinalSize = ViewportClient->Viewport->GetSizeXY();
+			UE_LOG(LogTemp, Log, TEXT("Selected viewport client with final size: %dx%d"), FinalSize.X, FinalSize.Y);
 		}
 		
 		// Extract camera information
@@ -1252,7 +1309,7 @@ FSceneGenieContext SSceneGeniePanel::GatherSceneContext() const
 			// Log if screenshot was captured
 			if (!Context.ViewportScreenshotBase64.IsEmpty())
 			{
-				UE_LOG(LogTemp, Log, TEXT("Successfully captured viewport screenshot (512x512)"));
+				UE_LOG(LogTemp, Log, TEXT("Successfully captured viewport screenshot (256x256)"));
 				UE_LOG(LogTemp, Log, TEXT("Visible selected actors: %d"), Context.VisibleSelectedActors.Num());
 			}
 		}
@@ -1351,7 +1408,7 @@ FSceneGenieContext SSceneGeniePanel::GatherSceneContext() const
 	if (UWorld* World = GEditor->GetEditorWorldContext().World())
 	{
 		// Gather enhanced context data
-		Context.Composition = GatherSceneComposition(World);
+		Context.Composition = GatherSceneComposition(World, ViewportClient);
 		Context.Environment = GatherEnvironmentInfo(World);
 		Context.Lighting = GatherLightingInfo(World);
 		Context.Performance = GatherPerformanceState(World);
@@ -1370,79 +1427,96 @@ FSceneGenieContext SSceneGeniePanel::GatherSceneContext() const
 	return Context;
 }
 
-FSceneGenieComposition SSceneGeniePanel::GatherSceneComposition(UWorld* World) const
+FSceneGenieComposition SSceneGeniePanel::GatherSceneComposition(UWorld* World, FLevelEditorViewportClient* ViewportClient) const
 {
 	FSceneGenieComposition Composition;
 	
-	if (!World) return Composition;
+	if (!World)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("GatherSceneComposition: World is null!"));
+		return Composition;
+	}
 	
-	// Gather actors by type
-	TMap<FString, TArray<AActor*>> ActorsByType;
+	if (!ViewportClient)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("GatherSceneComposition: ViewportClient is null! No viewport filtering will be applied."));
+		return Composition;
+	}
+	
+	// Get viewport frustum for visibility culling
+	FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(
+		ViewportClient->Viewport,
+		ViewportClient->GetScene(),
+		ViewportClient->EngineShowFlags)
+		.SetRealtimeUpdate(ViewportClient->IsRealtime()));
+
+	FSceneView* View = ViewportClient->CalcSceneView(&ViewFamily);
+	if (!View) 
+	{
+		UE_LOG(LogTemp, Warning, TEXT("GatherSceneComposition: Failed to create scene view!"));
+		return Composition;
+	}
+	
+	UE_LOG(LogTemp, Log, TEXT("GatherSceneComposition: Starting viewport frustum culling..."));
+
 	FVector TotalPosition = FVector::ZeroVector;
-	int32 ActorCount = 0;
+	int32 VisibleActorCount = 0;
+	int32 TotalActorCount = 0;
+	int32 SkippedSystemActors = 0;
 	
+	// Only collect actors visible in viewport
 	for (TActorIterator<AActor> ActorIt(World); ActorIt; ++ActorIt)
 	{
 		AActor* Actor = *ActorIt;
-		if (Actor && !Actor->IsHiddenEd() && Actor->IsEditable())
+		TotalActorCount++;
+		
+		if (!Actor || Actor->IsHiddenEd() || !Actor->IsEditable()) continue;
+		
+		// Skip actors that are too far or not relevant for placement context
+		FString ActorClassName = Actor->GetClass()->GetName();
+		if (ActorClassName == TEXT("WorldSettings") || 
+			ActorClassName == TEXT("LandscapeGizmoActiveActor") ||
+			ActorClassName.Contains(TEXT("Volume")) ||
+			ActorClassName.Contains(TEXT("Light")) && !ActorClassName.Contains(TEXT("LightMass")))
 		{
-			FString ActorType = Actor->GetClass()->GetName();
-			ActorsByType.FindOrAdd(ActorType).Add(Actor);
+			SkippedSystemActors++;
+			continue; // Skip system actors and lights (except lightmass)
+		}
+		
+		// Check if actor is visible in viewport with distance culling
+		FBox ActorBounds = Actor->GetComponentsBoundingBox();
+		FVector ActorCenter = ActorBounds.GetCenter();
+		FVector CameraPos = ViewportClient->GetViewLocation();
+		float DistanceToCamera = FVector::Dist(ActorCenter, CameraPos);
+		
+		// Very aggressive distance-based culling: only include actors within 50m (5,000 units)
+		const float MaxViewDistance = 5000.0f;
+		
+		if (ActorBounds.IsValid && 
+			DistanceToCamera < MaxViewDistance &&
+			View->ViewFrustum.IntersectBox(ActorCenter, ActorBounds.GetExtent()))
+		{
+			FSceneGenieMinimalActorInfo ActorInfo;
+			ActorInfo.ActorClass = ActorClassName;
+			ActorInfo.ActorName = Actor->GetActorLabel();
+			ActorInfo.Location = Actor->GetActorLocation();
+			ActorInfo.BoxSize = ActorBounds.GetSize();
 			
-			FVector ActorLocation = Actor->GetActorLocation();
-			TotalPosition += ActorLocation;
-			ActorCount++;
+			Composition.ViewportActors.Add(ActorInfo);
+			TotalPosition += ActorInfo.Location;
+			VisibleActorCount++;
 		}
 	}
 	
-	// Convert to position arrays
-	for (const auto& Pair : ActorsByType)
+	// Calculate center of mass from visible actors
+	if (VisibleActorCount > 0)
 	{
-		FSceneGenieVectorArray VectorArray;
-		for (AActor* Actor : Pair.Value)
-		{
-			VectorArray.Positions.Add(Actor->GetActorLocation());
-		}
-		Composition.ActorTypePositions.Add(Pair.Key, VectorArray);
+		Composition.SceneCenterOfMass = TotalPosition / VisibleActorCount;
 	}
+	Composition.VisibleActorCount = VisibleActorCount;
 	
-	// Calculate center of mass
-	if (ActorCount > 0)
-	{
-		Composition.SceneCenterOfMass = TotalPosition / ActorCount;
-		Composition.TotalActorCount = ActorCount;
-	}
-	
-	// Identify high density areas (simplified grid-based approach)
-	const float GridSize = 5000.0f; // 50 meters
-	TMap<FIntPoint, int32> DensityGrid;
-	
-	for (const auto& TypePair : ActorsByType)
-	{
-		for (AActor* Actor : TypePair.Value)
-		{
-			FVector Location = Actor->GetActorLocation();
-			FIntPoint GridCell(
-				FMath::FloorToInt(Location.X / GridSize),
-				FMath::FloorToInt(Location.Y / GridSize)
-			);
-			DensityGrid.FindOrAdd(GridCell)++;
-		}
-	}
-	
-	// Find high density cells (more than 5 actors per cell)
-	for (const auto& GridPair : DensityGrid)
-	{
-		if (GridPair.Value > 5)
-		{
-			FVector CellCenter(
-				GridPair.Key.X * GridSize + GridSize * 0.5f,
-				GridPair.Key.Y * GridSize + GridSize * 0.5f,
-				0.0f
-			);
-			Composition.HighDensityAreas.Add(CellCenter);
-		}
-	}
+	UE_LOG(LogTemp, Log, TEXT("GatherSceneComposition: Processed %d total actors, skipped %d system actors, found %d viewport-visible actors"), 
+		TotalActorCount, SkippedSystemActors, VisibleActorCount);
 	
 	return Composition;
 }
@@ -1966,22 +2040,64 @@ bool SSceneGeniePanel::IsActorVisibleInViewport(AActor* Actor, FLevelEditorViewp
 
 FString SSceneGeniePanel::CaptureViewportScreenshot(FLevelEditorViewportClient* ViewportClient, TArray<FString>& OutVisibleSelectedActors, TMap<FString, FVector2D>& OutScreenPositions) const
 {
-	if (!ViewportClient || !ViewportClient->Viewport) return TEXT("");
-
-	// Get viewport size
-	FIntPoint ViewportSize = ViewportClient->Viewport->GetSizeXY();
-	if (ViewportSize.X <= 0 || ViewportSize.Y <= 0) return TEXT("");
-
-	// Read the viewport pixels
-	TArray<FColor> Bitmap;
-	if (!ViewportClient->Viewport->ReadPixels(Bitmap, FReadSurfaceDataFlags(), FIntRect(0, 0, ViewportSize.X, ViewportSize.Y)))
+	UE_LOG(LogTemp, Log, TEXT("CaptureViewportScreenshot: Starting capture process"));
+	
+	if (!ViewportClient)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Failed to read viewport pixels"));
+		UE_LOG(LogTemp, Warning, TEXT("CaptureViewportScreenshot: ViewportClient is null"));
+		return TEXT("");
+	}
+	
+	UE_LOG(LogTemp, Log, TEXT("CaptureViewportScreenshot: ViewportClient is valid"));
+	
+	if (!ViewportClient->Viewport)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("CaptureViewportScreenshot: ViewportClient->Viewport is null"));
 		return TEXT("");
 	}
 
-	// Create a 512x512 resized version
-	const int32 TargetSize = 512;
+	UE_LOG(LogTemp, Log, TEXT("CaptureViewportScreenshot: Viewport is valid"));
+
+	// Get viewport size
+	FIntPoint ViewportSize = ViewportClient->Viewport->GetSizeXY();
+	UE_LOG(LogTemp, Log, TEXT("CaptureViewportScreenshot: Viewport size %dx%d"), ViewportSize.X, ViewportSize.Y);
+	
+	if (ViewportSize.X <= 0 || ViewportSize.Y <= 0) 
+	{
+		UE_LOG(LogTemp, Warning, TEXT("CaptureViewportScreenshot: Invalid viewport size %dx%d"), ViewportSize.X, ViewportSize.Y);
+		
+		// Try to force a redraw and check again
+		if (ViewportClient->Viewport->GetViewportWidget().IsValid())
+		{
+			UE_LOG(LogTemp, Log, TEXT("CaptureViewportScreenshot: Trying to invalidate viewport"));
+			ViewportClient->Viewport->InvalidateDisplay();
+			ViewportClient->RedrawRequested(ViewportClient->Viewport);
+			
+			// Check size again
+			ViewportSize = ViewportClient->Viewport->GetSizeXY();
+			UE_LOG(LogTemp, Log, TEXT("CaptureViewportScreenshot: Viewport size after redraw: %dx%d"), ViewportSize.X, ViewportSize.Y);
+		}
+		
+		if (ViewportSize.X <= 0 || ViewportSize.Y <= 0)
+		{
+			return TEXT("");
+		}
+	}
+
+	// Read the viewport pixels
+	TArray<FColor> Bitmap;
+	UE_LOG(LogTemp, Log, TEXT("CaptureViewportScreenshot: Attempting to read %d pixels"), ViewportSize.X * ViewportSize.Y);
+	
+	if (!ViewportClient->Viewport->ReadPixels(Bitmap, FReadSurfaceDataFlags(), FIntRect(0, 0, ViewportSize.X, ViewportSize.Y)))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("CaptureViewportScreenshot: Failed to read viewport pixels"));
+		return TEXT("");
+	}
+	
+	UE_LOG(LogTemp, Log, TEXT("CaptureViewportScreenshot: Successfully read %d pixels"), Bitmap.Num());
+
+	// Create a 256x256 resized version (reduced for token efficiency)
+	const int32 TargetSize = 256;
 	TArray<FColor> ResizedBitmap;
 	ResizedBitmap.SetNum(TargetSize * TargetSize);
 
@@ -2028,7 +2144,7 @@ FString SSceneGeniePanel::CaptureViewportScreenshot(FLevelEditorViewportClient* 
 					FSceneView* View = ViewportClient->CalcSceneView(&ViewFamily);
 					if (View && View->ScreenToPixel(View->WorldToScreen(ActorLocation), ScreenPos))
 					{
-						// Normalize to 0-1 range for 512x512 image
+						// Normalize to 0-1 range for 256x256 image
 						ScreenPos.X = ScreenPos.X / ViewportSize.X;
 						ScreenPos.Y = ScreenPos.Y / ViewportSize.Y;
 						OutScreenPositions.Add(ActorName, ScreenPos);

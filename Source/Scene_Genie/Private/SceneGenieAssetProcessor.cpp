@@ -99,227 +99,73 @@ TSharedPtr<FJsonObject> FSceneGenieAssetData::ToJson() const
         JsonObject->SetStringField("thumbnail", ThumbnailBase64);
     }
     
-    // Add custom properties
-    TSharedPtr<FJsonObject> CustomPropsObject = MakeShared<FJsonObject>();
-    for (const auto& Pair : CustomProperties)
-    {
-        CustomPropsObject->SetStringField(Pair.Key, Pair.Value);
-    }
-    JsonObject->SetObjectField("customProperties", CustomPropsObject);
-    
-    // Add enhanced properties
-    JsonObject->SetObjectField("visualProperties", VisualProperties.ToJson());
-    JsonObject->SetObjectField("semanticInfo", SemanticInfo.ToJson());
-    JsonObject->SetObjectField("performanceMetrics", PerformanceMetrics.ToJson());
-    
     return JsonObject;
 }
 
 TSharedPtr<FJsonObject> FSceneGenieStaticMeshData::ToJson() const
 {
-    TSharedPtr<FJsonObject> JsonObject = FSceneGenieAssetData::ToJson();
-    
-    JsonObject->SetNumberField("numTriangles", NumTriangles);
-    JsonObject->SetNumberField("numLODs", NumLODs);
-    
-    // Add bounding sphere radius
-    TSharedPtr<FJsonObject> SphereObject = MakeShared<FJsonObject>();
-    SphereObject->SetNumberField("x", FMath::RoundToFloat(BoundingSphereRadius.X * 100.0f) / 100.0f);
-    SphereObject->SetNumberField("y", FMath::RoundToFloat(BoundingSphereRadius.Y * 100.0f) / 100.0f);
-    SphereObject->SetNumberField("z", FMath::RoundToFloat(BoundingSphereRadius.Z * 100.0f) / 100.0f);
-    JsonObject->SetObjectField("boundingSphereRadius", SphereObject);
-    
-    // Add material slots
-    TArray<TSharedPtr<FJsonValue>> MaterialSlotArray;
-    for (const FString& Slot : MaterialSlots)
-    {
-        MaterialSlotArray.Add(MakeShared<FJsonValueString>(Slot));
-    }
-    JsonObject->SetArrayField("materialSlots", MaterialSlotArray);
-    
-    JsonObject->SetBoolField("hasCollision", bHasCollision);
-    
-    return JsonObject;
+    // Use base class ToJson - no additional data needed for spatial placement
+    return FSceneGenieAssetData::ToJson();
 }
 
 TSharedPtr<FJsonObject> FSceneGenieSkeletalMeshData::ToJson() const
 {
-    TSharedPtr<FJsonObject> JsonObject = FSceneGenieAssetData::ToJson();
-    
-    JsonObject->SetNumberField("numBones", NumBones);
-    
-    // Add bone names
-    TArray<TSharedPtr<FJsonValue>> BoneNameArray;
-    for (const FString& BoneName : BoneNames)
-    {
-        BoneNameArray.Add(MakeShared<FJsonValueString>(BoneName));
-    }
-    JsonObject->SetArrayField("boneNames", BoneNameArray);
-    
-    // Add material slots
-    TArray<TSharedPtr<FJsonValue>> MaterialSlotArray;
-    for (const FString& Slot : MaterialSlots)
-    {
-        MaterialSlotArray.Add(MakeShared<FJsonValueString>(Slot));
-    }
-    JsonObject->SetArrayField("materialSlots", MaterialSlotArray);
-    
-    JsonObject->SetBoolField("hasRootMotion", bHasRootMotion);
-    
-    return JsonObject;
+    // Use base class ToJson - no additional data needed for spatial placement
+    return FSceneGenieAssetData::ToJson();
 }
 
 TSharedPtr<FJsonObject> FSceneGenieAnimationData::ToJson() const
 {
-    TSharedPtr<FJsonObject> JsonObject = FSceneGenieAssetData::ToJson();
-    
-    JsonObject->SetNumberField("duration", Duration);
-    JsonObject->SetBoolField("isLooping", bIsLooping);
-    JsonObject->SetStringField("animationType", AnimType);
-    
-    return JsonObject;
+    // Use base class ToJson - no additional data needed for spatial placement
+    return FSceneGenieAssetData::ToJson();
 }
 
 TSharedPtr<FJsonObject> FSceneGenieTextureData::ToJson() const
 {
-    TSharedPtr<FJsonObject> JsonObject = FSceneGenieAssetData::ToJson();
-    
-    JsonObject->SetNumberField("width", SizeX);
-    JsonObject->SetNumberField("height", SizeY);
-    JsonObject->SetStringField("textureType", TextureType);
-    JsonObject->SetStringField("format", Format);
-    JsonObject->SetBoolField("hasAlphaChannel", bHasAlphaChannel);
-    
-    return JsonObject;
+    // Use base class ToJson - no additional data needed for spatial placement
+    return FSceneGenieAssetData::ToJson();
 }
 
 TSharedPtr<FJsonObject> FSceneGenieMaterialData::ToJson() const
 {
-    TSharedPtr<FJsonObject> JsonObject = FSceneGenieAssetData::ToJson();
-    
-    JsonObject->SetBoolField("isTwoSided", bIsTwoSided);
-    
-    // Add texture parameters
-    TArray<TSharedPtr<FJsonValue>> TextureParamArray;
-    for (const FString& Param : TextureParameters)
-    {
-        TextureParamArray.Add(MakeShared<FJsonValueString>(Param));
-    }
-    JsonObject->SetArrayField("textureParameters", TextureParamArray);
-    
-    // Add scalar parameters
-    TSharedPtr<FJsonObject> ScalarParamsObject = MakeShared<FJsonObject>();
-    for (const auto& Pair : ScalarParameters)
-    {
-        ScalarParamsObject->SetNumberField(Pair.Key, Pair.Value);
-    }
-    JsonObject->SetObjectField("scalarParameters", ScalarParamsObject);
-    
-    // Add vector parameters
-    TSharedPtr<FJsonObject> VectorParamsObject = MakeShared<FJsonObject>();
-    for (const auto& Pair : VectorParameters)
-    {
-        TSharedPtr<FJsonObject> ColorObject = MakeShared<FJsonObject>();
-        ColorObject->SetNumberField("r", Pair.Value.R);
-        ColorObject->SetNumberField("g", Pair.Value.G);
-        ColorObject->SetNumberField("b", Pair.Value.B);
-        ColorObject->SetNumberField("a", Pair.Value.A);
-        VectorParamsObject->SetObjectField(Pair.Key, ColorObject);
-    }
-    JsonObject->SetObjectField("vectorParameters", VectorParamsObject);
-    
-    return JsonObject;
+    // Use base class ToJson - no additional data needed for spatial placement
+    return FSceneGenieAssetData::ToJson();
 }
 
 TSharedPtr<FJsonObject> FSceneGenieBlueprintData::ToJson() const
 {
-    TSharedPtr<FJsonObject> JsonObject = FSceneGenieAssetData::ToJson();
-    
-    JsonObject->SetStringField("parentClass", ParentClass);
-    
-    // Add components
-    TArray<TSharedPtr<FJsonValue>> ComponentArray;
-    for (const FString& Component : Components)
-    {
-        ComponentArray.Add(MakeShared<FJsonValueString>(Component));
-    }
-    JsonObject->SetArrayField("components", ComponentArray);
-    
-    JsonObject->SetBoolField("hasConstructionScript", bHasConstructionScript);
-    
-    return JsonObject;
+    // Use base class ToJson - no additional data needed for spatial placement
+    return FSceneGenieAssetData::ToJson();
 }
 
 TSharedPtr<FJsonObject> FSceneGenieParticleSystemData::ToJson() const
 {
-    TSharedPtr<FJsonObject> JsonObject = FSceneGenieAssetData::ToJson();
-    
-    JsonObject->SetNumberField("numEmitters", NumEmitters);
-    JsonObject->SetNumberField("duration", Duration);
-    
-    return JsonObject;
+    // Use base class ToJson - no additional data needed for spatial placement
+    return FSceneGenieAssetData::ToJson();
 }
 
 TSharedPtr<FJsonObject> FSceneGenieNiagaraSystemData::ToJson() const
 {
-    TSharedPtr<FJsonObject> JsonObject = FSceneGenieAssetData::ToJson();
-    
-    JsonObject->SetNumberField("numEmitters", NumEmitters);
-    JsonObject->SetBoolField("hasGPUComputation", bHasGPUComputation);
-    
-    // Add emitter names
-    TArray<TSharedPtr<FJsonValue>> EmitterNameArray;
-    for (const FString& Name : EmitterNames)
-    {
-        EmitterNameArray.Add(MakeShared<FJsonValueString>(Name));
-    }
-    JsonObject->SetArrayField("emitterNames", EmitterNameArray);
-    
-    return JsonObject;
+    // Use base class ToJson - no additional data needed for spatial placement
+    return FSceneGenieAssetData::ToJson();
 }
 
 TSharedPtr<FJsonObject> FSceneGenieLevelSequenceData::ToJson() const
 {
-    TSharedPtr<FJsonObject> JsonObject = FSceneGenieAssetData::ToJson();
-    
-    JsonObject->SetNumberField("duration", Duration);
-    JsonObject->SetNumberField("numTracks", NumTracks);
-    JsonObject->SetNumberField("numBindings", NumBindings);
-    JsonObject->SetStringField("frameRate", FrameRate);
-    
-    return JsonObject;
+    // Use base class ToJson - no additional data needed for spatial placement
+    return FSceneGenieAssetData::ToJson();
 }
 
 TSharedPtr<FJsonObject> FSceneGenieSoundCueData::ToJson() const
 {
-    TSharedPtr<FJsonObject> JsonObject = FSceneGenieAssetData::ToJson();
-    
-    JsonObject->SetNumberField("duration", Duration);
-    JsonObject->SetNumberField("volumeMultiplier", VolumeMultiplier);
-    JsonObject->SetNumberField("pitchMultiplier", PitchMultiplier);
-    JsonObject->SetBoolField("isLooping", bIsLooping);
-    
-    return JsonObject;
+    // Use base class ToJson - no additional data needed for spatial placement
+    return FSceneGenieAssetData::ToJson();
 }
 
 TSharedPtr<FJsonObject> FSceneGenieLandscapeData::ToJson() const
 {
-    TSharedPtr<FJsonObject> JsonObject = FSceneGenieAssetData::ToJson();
-    
-    JsonObject->SetNumberField("sizeX", SizeX);
-    JsonObject->SetNumberField("sizeY", SizeY);
-    JsonObject->SetNumberField("componentSizeQuads", ComponentSizeQuads);
-    JsonObject->SetNumberField("numComponents", NumComponents);
-    
-    // Add material layers
-    TArray<TSharedPtr<FJsonValue>> LayersArray;
-    for (const FString& Layer : MaterialLayers)
-    {
-        LayersArray.Add(MakeShared<FJsonValueString>(Layer));
-    }
-    JsonObject->SetArrayField("materialLayers", LayersArray);
-    
-    return JsonObject;
+    // Use base class ToJson - no additional data needed for spatial placement
+    return FSceneGenieAssetData::ToJson();
 }
 
 TSharedPtr<FSceneGenieAssetData> USceneGenieAssetProcessor::ProcessAsset(const FAssetData& AssetData)
@@ -1043,7 +889,7 @@ FString USceneGenieAssetProcessor::GenerateTextureDirectThumbnail(UTexture2D* Te
         return FString();
     }
 
-    constexpr int32 ThumbnailSize = 128; // Smaller size like Content Browser
+    constexpr int32 ThumbnailSize = 64; // Much smaller for LLM efficiency
     
     // Get the first mip level
     if (Texture->GetPlatformData()->Mips.Num() == 0)
@@ -1193,7 +1039,7 @@ FString USceneGenieAssetProcessor::GenerateStaticMeshThumbnail(UStaticMesh* Stat
         return FString();
     }
 
-    constexpr int32 ThumbnailSize = 256; // Match Content Browser size
+    constexpr int32 ThumbnailSize = 64; // Reduced for LLM token efficiency (256x256 = ~113k tokens, 64x64 = ~7k tokens)
     
     // Create render target
     UTextureRenderTarget2D* RenderTarget = NewObject<UTextureRenderTarget2D>();
@@ -1332,7 +1178,7 @@ FString USceneGenieAssetProcessor::GenerateSkeletalMeshThumbnail(USkeletalMesh* 
         return FString();
     }
 
-    constexpr int32 ThumbnailSize = 256; // Match Content Browser size
+    constexpr int32 ThumbnailSize = 64; // Reduced for LLM token efficiency (256x256 = ~113k tokens, 64x64 = ~7k tokens)
     
     // Create render target
     UTextureRenderTarget2D* RenderTarget = NewObject<UTextureRenderTarget2D>();
@@ -1467,7 +1313,7 @@ FString USceneGenieAssetProcessor::GenerateSkeletalMeshThumbnail(USkeletalMesh* 
 FString USceneGenieAssetProcessor::GenerateFallbackThumbnail(const FAssetData& AssetData)
 {
     // Create a simple fallback thumbnail with asset type text
-    constexpr uint32 ThumbnailSize = 256; // Match Content Browser size
+    constexpr uint32 ThumbnailSize = 64; // Reduced for LLM token efficiency
     
     // Create render target for fallback
     UTextureRenderTarget2D* RenderTarget = NewObject<UTextureRenderTarget2D>();
