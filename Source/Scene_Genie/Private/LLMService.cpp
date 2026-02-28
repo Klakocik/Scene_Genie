@@ -474,13 +474,14 @@ FString ULLMService::GenerateSystemPrompt(const FSceneGenieContext& Context)
         TEXT("PLACEMENT: \n")
         TEXT("- Use selectedActors array for references to existing objects\n")
         TEXT("- Place on ground/landscape (use heightAtPoints Z values)\n")
-        TEXT("- ALWAYS provide rotation values - don't leave default! Vary rotations for multiple same objects\n")
+        TEXT("- ALWAYS provide rotation values - don't leave default! Vary rotations for multiple same objects. Typically, rotation is {pitch: 0, yaw: 0, roll: 0} by default but adjust yaw randomly or as needed to avoid repetitive placement.\n")
         TEXT("- Scale usually default (1,1,1) unless specified\n")
         TEXT("- Unreal units: 100 = 1 meter\n")
         TEXT("- Use thumbnail orientation for proper front-facing placement\n")
         TEXT("- Respect usageContext (Indoor/Outdoor/Both)\n\n")
         TEXT("OUTPUT: JSON array only. Each action: {\"action\":\"name\", \"parameters\":{...}}\n")
-        TEXT("Round floats to 2 decimals. Example:\n")
+        TEXT("Round floats to 2 decimals. Use explicit parameters instead of nested ones for safety.\n")
+        TEXT("Example:\n")
         TEXT("[{\"action\":\"place_asset\",\"parameters\":{\"asset_path\":\"/Game/Props/SM_Chair\",\"location\":{\"x\":0,\"y\":0,\"z\":0},\"rotation\":{\"pitch\":0,\"yaw\":15,\"roll\":0}}}]"),
         *ContextInfo
     );
@@ -545,11 +546,11 @@ void ULLMService::Initialize()
     AvailableModels.Add(FLLMModelConfig(
         ELLMModel::OpenAIO3High,
         ELLMProvider::OpenAI,
-        TEXT("o3-high"),
-        TEXT("Open AI O3 High"),
+        TEXT("o3-mini"), // Actually o3-mini since there is no o3-high for open api chat completions
+        TEXT("Open AI O3 Mini"),
         TEXT("https://api.openai.com/v1/chat/completions"),
-        0.7f,
-        0.95f,
+        1.0f,
+        1.0f,
         8192
     ));
 }

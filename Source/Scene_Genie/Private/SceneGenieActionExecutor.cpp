@@ -30,6 +30,7 @@
 #include "CollisionQueryParams.h"
 #include "DrawDebugHelpers.h"
 #include "EngineUtils.h"
+#include "Misc/MessageDialog.h"
 
 bool USceneGenieActionExecutor::ExecuteAction(
     const FSceneGenieAction& Action,
@@ -850,20 +851,36 @@ bool USceneGenieActionExecutor::ExecuteDeleteAsset(
 
     FString ActorLabel = ActorToDelete->GetActorLabel();
     
-    // Remove from PlacedActors map
-    for (auto It = PlacedActors.CreateIterator(); It; ++It)
+    // Ask for user confirmation
+    FText DialogText = FText::Format(
+        NSLOCTEXT("SceneGenie", "DeleteConfirmation", "The AI generated an action to delete '{0}'.\n\nAre you sure you want to proceed?"),
+        FText::FromString(ActorLabel)
+    );
+
+    EAppReturnType::Type UserResponse = FMessageDialog::Open(EAppMsgType::YesNo, DialogText);
+
+    if (UserResponse == EAppReturnType::Yes)
     {
-        if (It.Value() == ActorToDelete)
+        // Remove from PlacedActors map
+        for (auto It = PlacedActors.CreateIterator(); It; ++It)
         {
-            It.RemoveCurrent();
+            if (It.Value() == ActorToDelete)
+            {
+                It.RemoveCurrent();
+            }
         }
+
+        // Destroy the actor
+        ActorToDelete->Destroy();
+
+        OutMessage = FString::Printf(TEXT("✅ Deleted %s"), *ActorLabel);
+        return true;
     }
-    
-    // Destroy the actor
-    ActorToDelete->Destroy();
-    
-    OutMessage = FString::Printf(TEXT("✅ Deleted %s"), *ActorLabel);
-    return true;
+    else
+    {
+        OutMessage = FString::Printf(TEXT("❌ Deletion of %s cancelled by user."), *ActorLabel);
+        return false;
+    }
 }
 
 // Helper function implementations

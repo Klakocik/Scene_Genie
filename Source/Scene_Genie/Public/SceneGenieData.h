@@ -669,11 +669,11 @@ enum class ELLMProvider : uint8
 UENUM(BlueprintType)
 enum class ELLMModel : uint8
 {
-    Claude4SonnetThinking  UMETA(DisplayName = "Claude 4 Sonnet Thinking"),
-    Claude4Sonnet         UMETA(DisplayName = "Claude 4 Sonnet"),
+    Claude4SonnetThinking  UMETA(DisplayName = "Claude 3.7 Sonnet Thinking"),
+    Claude4Sonnet         UMETA(DisplayName = "Claude 3.7 Sonnet"),
     Gemini25Pro            UMETA(DisplayName = "Gemini 2.5 Pro"),
     GPT41                  UMETA(DisplayName = "GPT 4.1"),
-    OpenAIO3High           UMETA(DisplayName = "Open AI O3 High"),
+    OpenAIO3High           UMETA(DisplayName = "Open AI O3 Mini"),
     Unknown                UMETA(DisplayName = "Unknown")
 };
 
